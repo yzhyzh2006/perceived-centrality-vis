@@ -7,12 +7,12 @@
 原始数据及字段说明按 Zenodo 记录标注的 **CC BY 4.0** 共享，作者与来源见上文。`data/raw/` 中的文件未经修改，校验值见下表。 [CC BY 4.0 许可证](https://creativecommons.org/licenses/by/4.0/)
 
 
-| 原始文件                    | 读入字段或用途                                                                                                                           | Zenodo 公布的 MD5                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| `graph_nodes.csv`           | `V.graph_to_share.` 是关系图的匿名节点 ID。用于核对原始关系节点与属性表。                                                | `2cdbe4ea880592ddad17814192a4d51a` |
-| `graph_edges.csv`           | `from` 和 `to` 是有向关系的起点和终点，分别输出为 `edges[].source` 和 `edges[].target`。                                                 | `87bc59364c069984603f456e046b6717` |
+| 原始文件                    | 读入字段或用途                                                                                                                                                                     | Zenodo 公布的 MD5                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `graph_nodes.csv`           | `V.graph_to_share.` 是关系图的匿名节点 ID。用于核对原始关系节点与属性表。                                                                                                          | `2cdbe4ea880592ddad17814192a4d51a` |
+| `graph_edges.csv`           | `from` 和 `to` 是有向关系的起点和终点，分别输出为 `edges[].source` 和 `edges[].target`。                                                                                           | `87bc59364c069984603f456e046b6717` |
 | `node_level_data.csv`       | `id` 和 `class_all` 提供学生 ID 与班级，`centralidad` 是自评，`decile_betw_class` 和 `decile_eigen_class` 是作者已计算的班内实际十分位，`indegree` 与 `outdegree` 用于核对边归属。 | `033a029a1eda912181aa831d3b79d552` |
-| `Instructions_for_Data.pdf` | 字段说明，用于核对 ID、班级、自评和中心性指标的含义。                                                                                    | `b43583b9be7cd4d97e08c5338801da40` |
+| `Instructions_for_Data.pdf` | 字段说明，用于核对 ID、班级、自评和中心性指标的含义。                                                                                                                              | `b43583b9be7cd4d97e08c5338801da40` |
 
 ## 数据匹配与质量核对
 
@@ -31,13 +31,14 @@
 
 ## 前端数据与回查
 
-| JSON 字段 | 用途与来源 |
-| --- | --- |
-| `nodes[].id`、`rawId`、`classId` | `id` 是前端联动键。用 `(classId, rawId)` 在 `node_level_data.csv` 的 `(class_all, id)` 中回查学生原始记录。 |
-| `nodes[].perceivedDecile`、`actualDeciles`、`gaps` | 自评十分位和三组实际值、偏差，指标名统一为 `indegree`、`betweenness`、`eigenvector`。 |
-| `nodes[].indegree`、`communityId`、`crossCommunityNeighborRatio` | 原始量纲的入度、班内社区和跨社区邻居比例。 |
-| `edges[].source`、`target` | 都引用 `nodes[].id`。找到相应节点的 `rawId` 后，按 `(source, target)` 的方向查 `graph_edges.csv` 中的 `(from, to)`。 |
-| `classes[]` | 每班的 `classId`、`nodeCount`、`edgeCount`、`selfRatingCount`、`communityCount`，可供筛选器和摘要使用。 |
+
+| JSON 字段                                                        | 用途与来源                                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `nodes[].id`、`rawId`、`classId`                                 | `id` 是前端联动键。用 `(classId, rawId)` 在 `node_level_data.csv` 的 `(class_all, id)` 中回查学生原始记录。          |
+| `nodes[].perceivedDecile`、`actualDeciles`、`gaps`               | 自评十分位和三组实际值、偏差，指标名统一为 `indegree`、`betweenness`、`eigenvector`。                                |
+| `nodes[].indegree`、`communityId`、`crossCommunityNeighborRatio` | 原始量纲的入度、班内社区和跨社区邻居比例。                                                                           |
+| `edges[].source`、`target`                                       | 都引用 `nodes[].id`。找到相应节点的 `rawId` 后，按 `(source, target)` 的方向查 `graph_edges.csv` 中的 `(from, to)`。 |
+| `classes[]`                                                      | 每班的 `classId`、`nodeCount`、`edgeCount`、`selfRatingCount`、`communityCount`，可供筛选器和摘要使用。              |
 
 全量应导出 **11 个班、604 个节点、1,737 条班内有向关系、474 名有自评的学生**。介数与特征向量中心性的配对复核结果仍是 **110/474 人**偏差方向反转。两边偏差绝对值均至少两档时，反转人数为 **49/474**。
 
@@ -46,7 +47,7 @@
 使用 Python 3.11 或更新版本。在仓库根目录运行：
 
 ```powershell
-python -m pip install -r requirement.txt
+python -m pip install -r requirements.txt
 python scripts/prepare_data.py
 ```
 
