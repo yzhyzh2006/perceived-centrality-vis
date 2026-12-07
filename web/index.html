@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>社交网络中的自我感知中心性</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
+    integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"
+    crossorigin="anonymous"></script>
+  <script type="module" src="./js/main.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="page-width masthead-content">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" fill="none">
+          <path d="m9 30 9-19 18 5 3 20-30-6 14-8 13-6m-18-5 5 11 16 14" stroke="currentColor" stroke-width="1.5"/>
+          <g fill="currentColor"><circle cx="9" cy="30" r="3"/><circle cx="18" cy="11" r="3"/><circle cx="36" cy="16" r="3"/><circle cx="39" cy="36" r="3"/></g>
+          <circle cx="23" cy="22" r="5" fill="#fff"/>
+        </svg>
+        <div><h1>社交网络中的自我感知中心性</h1>
+          <p>对照学生的自评与实际中心性，追踪同一人在关系网中的位置。</p>
+        </div>
+      </div>
+      <p id="dataset-summary" class="dataset-summary" aria-label="全量数据"></p>
+    </div>
+  </header>
+  <main class="page-width dashboard">
+    <p id="app-status" class="status" role="status">正在载入中心性数据…</p>
+    <noscript><p class="status">请开启 JavaScript 后重新载入页面。</p></noscript>
+
+    <aside class="controls-panel" aria-labelledby="controls-title">
+      <div class="filter-heading">
+        <h2 id="controls-title">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6m5 0h7M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="11.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="8.5" cy="18" r="2.5"/></svg>
+          分析设置
+        </h2>
+        <button id="filter-toggle" type="button" aria-controls="filter-body" aria-expanded="false">展开筛选</button>
+      </div>
+      <div id="filter-body">
+        <fieldset id="dashboard-controls" class="filters" disabled>
+          <legend class="visually-hidden">范围、指标与反转阈值</legend>
+          <div class="filter-pair">
+            <label for="class-filter">班级<select id="class-filter"><option value="">全部班级</option></select></label>
+            <label for="community-filter">社区<select id="community-filter"><option value="">全部社区</option></select></label>
+          </div>
+          <div class="filter-pair">
+            <label for="primary-metric">主指标<select id="primary-metric"></select></label>
+            <label for="comparison-metric">对照指标<select id="comparison-metric"></select></label>
+          </div>
+          <div class="threshold-control">
+            <label for="reversal-threshold">反转阈值 <output id="threshold-value" for="reversal-threshold">≥ 1 档</output></label>
+            <input id="reversal-threshold" type="range" min="1" max="9" value="1" aria-describedby="threshold-help">
+            <div class="range-ends" aria-hidden="true"><span>1 档</span><span>9 档</span></div>
+            <p id="threshold-help">两项偏差方向相反，且绝对值均达到阈值时，计为一次判断反转。</p>
+          </div>
+        </fieldset>
+      </div>
+    </aside>
+
+    <div class="analysis">
+      <header class="scope-header" aria-live="polite">
+        <div id="scope-summary">
+          <h2 id="scope-name">当前范围</h2>
+          <p id="scope-facts"><span id="scope-students"></span> <span id="scope-edges"></span> <span id="scope-valid"></span></p>
+        </div>
+        <div class="reversal-stat">
+          <div class="reversal-ring" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle class="ring-track" cx="32" cy="32" r="27"/>
+              <circle id="reversal-arc" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 32 32)"/>
+            </svg>
+            <span id="reversal-rate">—</span>
+          </div>
+          <div>
+            <span class="reversal-label">判断反转</span>
+            <p id="reversal-summary"><strong id="reversal-count">—</strong><span id="reversal-base"></span></p>
+            <small>分母为两项均有效的学生</small>
+          </div>
+          <button id="show-reversal" type="button" disabled>
+            <span>查看反转案例</span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="selection-bar" aria-label="查找学生与偏差图例">
+        <ul class="legend" aria-label="主指标偏差类别">
+          <li><span class="legend-dot legend-over"></span>高估</li>
+          <li><span class="legend-dot legend-equal"></span>一致</li>
+          <li><span class="legend-dot legend-under"></span>低估</li>
+          <li><span class="legend-dot legend-missing"></span>缺少评分</li>
+        </ul>
+        <form id="student-search" class="student-search">
+          <label class="visually-hidden" for="student-id">定位学生</label>
+          <div class="search-field">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+            <input id="student-id" name="student" list="student-options" type="search" autocomplete="off" placeholder="输入匿名 ID" required disabled>
+          </div>
+          <datalist id="student-options"></datalist>
+          <button id="locate-student" class="button button-primary" type="submit" disabled>定位</button>
+          <button id="clear-selection" class="button" type="button" disabled>清除选择</button>
+        </form>
+      </section>
+
+      <div class="chart-grid">
+        <section class="panel chart-panel" aria-labelledby="scatter-title">
+          <header class="chart-heading">
+            <h2 id="scatter-title">自评与实际中心性</h2>
+            <p>对角线下方为高估，上方为低估。</p>
+          </header>
+          <div id="scatter-view" class="chart" role="group" aria-labelledby="scatter-title"></div>
+          <p class="chart-footnote">点击或框选学生。重叠点轻微错开，悬停可查看原始值。</p>
+        </section>
+        <section class="panel chart-panel" aria-labelledby="network-title">
+          <header class="chart-heading">
+            <h2 id="network-title">班级关系网</h2>
+            <p>节点大小表示入度，箭头表示关系方向。</p>
+          </header>
+          <div id="network-view" class="chart" role="group" aria-labelledby="network-title"></div>
+          <p class="chart-footnote">滚轮缩放，拖动平移。灰色节点表示缺少评分。</p>
+        </section>
+      </div>
+
+      <section class="panel detail-panel" aria-labelledby="selection-title">
+        <h2 id="selection-title">学生详情</h2>
+        <div id="selection-detail" aria-live="polite">
+          <p>点选任一图中的学生，可查看两项指标的实际十分位与偏差。</p>
+        </div>
+      </section>
+    </div>
+
+    <section id="comparison-view" class="panel comparison-panel" aria-label="班级偏差对比">
+      <div id="comparison-status">
+        <h2>班级偏差对比</h2>
+        <p>班级、社区对比和指标转移矩阵将在对比面板接入后显示。</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
