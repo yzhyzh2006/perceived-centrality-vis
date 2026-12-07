@@ -65,10 +65,23 @@
           <h2 id="scope-name">当前范围</h2>
           <p id="scope-facts"><span id="scope-students"></span> <span id="scope-edges"></span> <span id="scope-valid"></span></p>
         </div>
-        <div class="reversal-stat" title="分母为两项偏差均有效的学生">
-          <span>判断反转</span>
-          <p id="reversal-summary"><strong id="reversal-count">—</strong><span id="reversal-base"></span></p>
-          <small>占配对有效学生</small>
+        <div class="reversal-stat">
+          <div class="reversal-ring" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle class="ring-track" cx="32" cy="32" r="27"/>
+              <circle id="reversal-arc" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 32 32)"/>
+            </svg>
+            <span id="reversal-rate">—</span>
+          </div>
+          <div>
+            <span class="reversal-label">判断反转</span>
+            <p id="reversal-summary"><strong id="reversal-count">—</strong><span id="reversal-base"></span></p>
+            <small>分母为两项均有效的学生</small>
+          </div>
+          <button id="show-reversal" type="button" disabled>
+            <span>查看反转案例</span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+          </button>
         </div>
       </header>
 

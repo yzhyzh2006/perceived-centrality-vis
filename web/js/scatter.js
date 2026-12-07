@@ -162,8 +162,79 @@ function tooltip(node, metric, comparisonMetric) {
 
 export function createScatterView(container, onSelect) {
   const chart = window.echarts.init(container);
+  const { Circle, Group, Line, Text } = window.echarts.graphic;
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let points = [];
   let brushedIds = [];
+  let previousRender;
+  let rankTrail;
+  let trailTimeout;
+
+  function clearRankTrail() {
+    window.clearTimeout(trailTimeout);
+    if (!rankTrail) return;
+    rankTrail.traverse(element => element.stopAnimation());
+    chart.getZr().remove(rankTrail);
+    rankTrail = null;
+  }
+
+  function drawRankTrail(previousPoint, point, previousMetric, metric) {
+    const perceived = point.node.perceivedDecile;
+    const previousRank = previousPoint.node.actualDeciles[previousMetric];
+    const rank = point.node.actualDeciles[metric];
+    if (motionPreference.matches || previousRank === rank) return;
+
+    const axes = { xAxisIndex: 0, yAxisIndex: 0 };
+    const [x, previousY] = chart.convertToPixel(axes, [perceived, previousRank]);
+    const [, y] = chart.convertToPixel(axes, [perceived, rank]);
+    const [pointX, pointY] = chart.convertToPixel(axes, point.value);
+    const color = '#23676c';
+    const start = new Circle({
+      z: 1,
+      shape: { cx: x, cy: previousY, r: 3.5 },
+      style: { fill: '#fff', stroke: color, lineWidth: 1.5 },
+    });
+    const line = new Line({
+      z: 1,
+      shape: { x1: x, y1: previousY, x2: x, y2: previousY },
+      style: { stroke: color, lineWidth: 2, lineCap: 'round' },
+    });
+    const trail = new Group({ silent: true });
+    trail.add(line);
+    trail.add(start);
+    rankTrail = trail;
+    chart.getZr().add(trail);
+    line.animate('shape').when(360, { y2: y }).done(() => {
+      if (rankTrail !== trail) return;
+      if (x !== pointX || y !== pointY) {
+        // The solid trail measures the exact rank change. The dashed tip meets the offset marker.
+        trail.add(new Line({
+          z: 1,
+          shape: { x1: x, y1: y, x2: pointX, y2: pointY },
+          style: { stroke: color, lineWidth: 1.5, lineDash: [2.5, 2.5] },
+        }));
+      }
+      const placeLeft = x > container.clientWidth - 100;
+      trail.add(new Text({
+        z: 4,
+        style: {
+          x: x + (placeLeft ? -9 : 9),
+          y: (previousY + y) / 2,
+          text: `实际 ${formatGap(rank - previousRank)} 档`,
+          align: placeLeft ? 'right' : 'left',
+          verticalAlign: 'middle',
+          font: '600 11px sans-serif',
+          fill: '#194349',
+          backgroundColor: '#eff7f5',
+          padding: [3, 5],
+          borderRadius: 3,
+        },
+      }));
+      trailTimeout = window.setTimeout(clearRankTrail, 780);
+    }).start('cubicOut');
+  }
+
+  motionPreference.addEventListener('change', clearRankTrail);
 
   function clearBrush() {
     brushedIds = [];
@@ -199,7 +270,12 @@ export function createScatterView(container, onSelect) {
 
   return {
     render(view) {
+      clearRankTrail();
       points = buildPoints(view);
+      const lastPoint = points.at(-1);
+      const selectedPoint = view.selectedIds.size === 1 && view.selectedIds.has(lastPoint?.id) ? lastPoint : null;
+      const previous = previousRender;
+      previousRender = { selectedPoint, metric: view.metric, classId: view.classId, communityId: view.communityId };
       chart.setOption({
         animation: false,
         aria: {
@@ -269,8 +345,14 @@ export function createScatterView(container, onSelect) {
           z: 0,
         }],
       });
+      if (selectedPoint && previous?.selectedPoint?.id === selectedPoint.id && previous.metric !== view.metric
+          && previous.classId === view.classId && previous.communityId === view.communityId) {
+        chart.dispatchAction({ type: 'hideTip' });
+        drawRankTrail(previous.selectedPoint, selectedPoint, previous.metric, view.metric);
+      }
     },
     resize() {
+      clearRankTrail();
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();
     },

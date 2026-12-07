@@ -149,15 +149,90 @@ const labelStyle = {
   padding: [3, 5],
 };
 
+function svgElement(name, attributes) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [attribute, value] of Object.entries(attributes)) element.setAttribute(attribute, value);
+  return element;
+}
+
+function createEdgeDraw(container, chart) {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const duration = 580;
+  let overlay;
+  let removalTimer;
+
+  function stop() {
+    window.clearTimeout(removalTimer);
+    overlay?.remove();
+    overlay = null;
+  }
+
+  reducedMotion.addEventListener('change', stop);
+
+  function play(studentId) {
+    if (reducedMotion.matches) return;
+    const outgoing = [];
+    const incoming = [];
+    const toPixel = (point) => chart.convertToPixel({ seriesId: 'class-network' }, point);
+
+    // Use the graph's adjusted edge layout so the stroke follows curves and stops at the arrowhead.
+    const graph = chart.getModel().getSeriesByIndex(0).getGraph();
+    graph.eachEdge((edge) => {
+      const leavesStudent = edge.node1.id === studentId;
+      if (!leavesStudent && edge.node2.id !== studentId) return;
+      const [from, to, control] = edge.getLayout().map(toPixel);
+      const length = Math.hypot(from[0] - to[0], from[1] - to[1]);
+      if (!Number.isFinite(length) || length < 12) return;
+      const d = control ? `M ${from.join(' ')} Q ${control.join(' ')} ${to.join(' ')}` : `M ${from.join(' ')} L ${to.join(' ')}`;
+      (leavesStudent ? outgoing : incoming).push({ d, length });
+    });
+
+    outgoing.sort((first, second) => second.length - first.length);
+    incoming.sort((first, second) => second.length - first.length);
+    const edges = [...outgoing.slice(0, 3), ...incoming.slice(0, 3), ...outgoing.slice(3), ...incoming.slice(3)].slice(0, 6);
+    if (!edges.length) return;
+
+    overlay = svgElement('svg', {
+      class: 'network-edge-draw',
+      'aria-hidden': 'true',
+      viewBox: `0 0 ${chart.getWidth()} ${chart.getHeight()}`,
+    });
+    Object.assign(overlay.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', zIndex: '1', pointerEvents: 'none' });
+    for (const { d } of edges) {
+      const path = svgElement('path', {
+        d,
+        pathLength: 1,
+        fill: 'none',
+        stroke: '#45bcb2',
+        'stroke-width': 3,
+        'stroke-linecap': 'round',
+        'stroke-dasharray': '1 1',
+        'stroke-dashoffset': 1,
+      });
+      path.append(
+        svgElement('animate', { attributeName: 'stroke-dashoffset', from: 1, to: 0, dur: '450ms', fill: 'freeze' }),
+        svgElement('animate', { attributeName: 'opacity', values: '1;1;0', keyTimes: '0;0.72;1', dur: `${duration}ms`, fill: 'freeze' })
+      );
+      overlay.append(path);
+    }
+    container.append(overlay);
+    removalTimer = window.setTimeout(stop, duration + 30);
+  }
+
+  return { play, stop };
+}
+
 export function createNetworkView(container, onSelect) {
   const { graphic, init } = window.echarts;
   const chart = init(container);
   const chartRenderer = chart.getZr();
   const communityLayer = new graphic.Group({ silent: true });
+  const edgeDraw = createEdgeDraw(container, chart);
   let currentScope = null;
   let layout = null;
   let autoClass = false;
   let selectedIds = new Set();
+  let focusedStudentId = null;
 
   function drawCommunityOutlines() {
     communityLayer.removeAll();
@@ -200,13 +275,20 @@ export function createNetworkView(container, onSelect) {
   chart.on('click', { seriesType: 'graph', dataType: 'node' }, ({ data }) => {
     onSelect(selectedIds.size === 1 && selectedIds.has(data.id) ? [] : [data.id]);
   });
-  chart.on('graphRoam', drawCommunityOutlines);
+  chart.on('graphRoam', () => {
+    edgeDraw.stop();
+    drawCommunityOutlines();
+  });
   chartRenderer.on('click', (event) => {
     if (!event.target) onSelect([]);
   });
 
   function render(view) {
+    edgeDraw.stop();
     selectedIds = view.selectedIds;
+    const nextFocus = selectedIds.size === 1 ? selectedIds.values().next().value : null;
+    const isNewFocus = nextFocus !== null && nextFocus !== focusedStudentId;
+    focusedStudentId = nextFocus;
     const explicitClass = view.classId;
     const selectedClasses = new Set(view.nodes.filter((node) => selectedIds.has(node.id)).map((node) => node.classId));
     const visibleClass = explicitClass ?? (selectedClasses.size === 1 ? selectedClasses.values().next().value : null);
@@ -310,11 +392,13 @@ export function createNetworkView(container, onSelect) {
       }],
     }, { notMerge: isNewScope });
     drawCommunityOutlines();
+    if (isNewFocus && activeStudentIds.has(nextFocus)) edgeDraw.play(nextFocus);
   }
 
   return {
     render,
     resize() {
+      edgeDraw.stop();
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();
       if (layout) {

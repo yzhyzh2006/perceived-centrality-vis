@@ -36,18 +36,50 @@ function rankingText(value) {
   return Number.isFinite(value) ? `${value} 档` : "—";
 }
 
+function rankScale(student, metric) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 240 34");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("rank-scale", `rank-${gapCategory(student.gaps[metric])}`);
+  svg.dataset.metric = metric;
+  function add(tag, attrs) {
+    const element = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    svg.append(element);
+    return element;
+  }
+  const x = (rank) => 12 + 24 * (rank - 1);
+  add("line", { x1: x(1), x2: x(10), y1: 11, y2: 11, class: "rank-track" });
+  for (let i = 1; i <= 10; i++) {
+    add("line", { x1: x(i), x2: x(i), y1: 8, y2: 14, class: "rank-tick" });
+    if (i === 1 || i === 10) add("text", { x: x(i), y: 30, "text-anchor": "middle" }).textContent = i;
+  }
+  const self = student.perceivedDecile;
+  const actual = student.actualDeciles[metric];
+  if (Number.isFinite(self) && Number.isFinite(actual) && self !== actual) {
+    add("line", { x1: x(self), x2: x(actual), y1: 11, y2: 11, pathLength: 1, class: "rank-gap" });
+  }
+  if (Number.isFinite(self)) add("circle", { cx: x(self), cy: 11, r: 5.5, class: "rank-self" });
+  if (Number.isFinite(actual)) add("circle", { cx: x(actual), cy: 11, r: self === actual ? 3 : 4.5, class: "rank-actual" });
+  return svg;
+}
+
 function showStudentDetails(container, view) {
-  container.replaceChildren();
   if (view.selectedIds.size !== 1) {
+    delete container.dataset.reading;
     const message = document.createElement("p");
     message.textContent = view.selectionSource === null
       ? "点选任一图中的学生，可查看两项指标的实际十分位与偏差。"
       : `已选中 ${view.selectedIds.size} 名学生。`;
-    container.append(message);
+    container.replaceChildren(message);
     return;
   }
 
   const student = view.nodes.find((node) => view.selectedIds.has(node.id));
+  const readingKey = JSON.stringify([student.id, view.metric, view.comparisonMetric]);
+  if (container.dataset.reading === readingKey) return;
+  container.dataset.reading = readingKey;
   const formatting = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
   const details = [
     ["匿名 ID", student.id],
@@ -81,11 +113,17 @@ function showStudentDetails(container, view) {
     const category = gapCategory(gap);
     badge.className = `gap gap-${category}`;
     badge.textContent = `${CATEGORY_LABELS[category]} · 偏差 ${formatGap(gap)}`;
-    reading.append(" ", badge);
+    reading.append(" ", badge, rankScale(student, metric));
     group.append(term, reading);
     rankings.append(group);
   }
-  container.append(list, rankings);
+  const comparison = document.createElement("div");
+  comparison.className = "rank-comparison";
+  const key = document.createElement("p");
+  key.className = "rank-key";
+  key.textContent = "班内十分位 · 空心点为自评，实心点为实际";
+  comparison.append(key, rankings);
+  container.replaceChildren(list, comparison);
 }
 
 function startDashboard(dataset) {
@@ -123,6 +161,8 @@ function startDashboard(dataset) {
   let scopedNodes;
   let scopedEdges;
   let visibleIds;
+  let reversalIds;
+  const exampleButton = byId("show-reversal");
 
   for (const { classId } of classes) {
     classFilter.add(new Option(`班级 ${classId}`, classId));
@@ -222,6 +262,16 @@ function startDashboard(dataset) {
     byId("scope-valid").textContent = `主指标有效 ${validCount}/${scopedNodes.length} 人`;
     byId("reversal-count").textContent = String(view.reversal.count);
     byId("reversal-base").textContent = `/${view.reversal.eligibleCount} 人`;
+    reversalIds = view.reversal.ids;
+    const share = view.reversal.eligibleCount ? view.reversal.count / view.reversal.eligibleCount : 0;
+    byId("reversal-arc").style.strokeDashoffset = String(100 * (1 - share));
+    byId("reversal-rate").textContent = view.reversal.eligibleCount ? `${Math.round(share * 100)}%` : "—";
+    const selectedExample = state.selectedIds.size === 1 && reversalIds.has(state.selectedIds.values().next().value);
+    exampleButton.disabled = reversalIds.size === 0 || (selectedExample && reversalIds.size === 1);
+    let exampleLabel = "查看反转案例";
+    if (!reversalIds.size) exampleLabel = "暂无反转案例";
+    else if (selectedExample) exampleLabel = reversalIds.size > 1 ? "下一个反转案例" : "已定位反转案例";
+    exampleButton.querySelector("span").textContent = exampleLabel;
     byId("threshold-value").value = `≥ ${state.threshold} 档`;
     threshold.setAttribute("aria-valuetext", `两项绝对偏差均至少 ${state.threshold} 档`);
     clearButton.disabled = state.selectionSource === null;
@@ -276,6 +326,14 @@ function startDashboard(dataset) {
   clearButton.addEventListener("click", () => {
     clearSelection();
     render();
+  });
+  exampleButton.addEventListener("click", () => {
+    const cases = scopedNodes.filter((node) => reversalIds.has(node.id));
+    if (!cases.length) return;
+    const strength = ({ gaps }) => Math.min(Math.abs(gaps[state.metric]), Math.abs(gaps[state.comparisonMetric]));
+    cases.sort((a, b) => strength(b) - strength(a));
+    const current = state.selectedIds.size === 1 ? cases.findIndex(({ id }) => state.selectedIds.has(id)) : -1;
+    setSelection([cases[(current + 1) % cases.length].id], "search");
   });
 
   updateScope();
