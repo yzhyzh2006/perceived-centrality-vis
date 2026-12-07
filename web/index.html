@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>社交网络中的自我感知中心性</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
+    integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"
+    crossorigin="anonymous"></script>
+  <script type="module" src="./js/main.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="page-width masthead-content">
+      <h1>社交网络中的自我感知中心性</h1>
+      <p>对照学生的自评与实际中心性，查看同一名学生在班级关系网中的位置。</p>
+    </div>
+  </header>
+
+  <main class="page-width dashboard">
+    <p id="app-status" class="status" role="status">正在载入中心性数据…</p>
+    <noscript><p class="status">请开启 JavaScript 后重新载入页面。</p></noscript>
+
+    <section class="panel controls-panel" aria-labelledby="controls-title">
+      <h2 id="controls-title">分析设置</h2>
+      <fieldset id="dashboard-controls" class="filters" disabled>
+        <legend class="visually-hidden">范围、指标与反转阈值</legend>
+        <label for="class-filter">班级
+          <select id="class-filter"><option value="">全部班级</option></select>
+        </label>
+        <label for="community-filter">社区
+          <select id="community-filter"><option value="">全部社区</option></select>
+        </label>
+        <label for="primary-metric">主指标
+          <select id="primary-metric"></select>
+        </label>
+        <label for="comparison-metric">对照指标
+          <select id="comparison-metric"></select>
+        </label>
+        <div class="threshold-control">
+          <label for="reversal-threshold">反转阈值 <output id="threshold-value" for="reversal-threshold">≥ 1 档</output></label>
+          <input id="reversal-threshold" type="range" min="1" max="9" value="1"
+            aria-describedby="threshold-help">
+        </div>
+      </fieldset>
+      <div class="summary-bar" aria-live="polite">
+        <p id="scope-summary">正在统计当前范围</p>
+        <p id="reversal-summary">正在统计判断反转</p>
+      </div>
+      <p id="threshold-help" class="muted">判断反转要求两项偏差方向相反，且两项偏差的绝对值均达到阈值。分母为两项偏差均有效的学生。</p>
+    </section>
+
+    <section class="selection-bar" aria-label="查找学生与偏差图例">
+      <ul class="legend" aria-label="主指标偏差类别">
+        <li><span class="legend-dot legend-over"></span>高估</li>
+        <li><span class="legend-dot legend-equal"></span>一致</li>
+        <li><span class="legend-dot legend-under"></span>低估</li>
+        <li><span class="legend-dot legend-missing"></span>缺少评分</li>
+      </ul>
+      <form id="student-search" class="student-search">
+        <label for="student-id">定位学生</label>
+        <input id="student-id" name="student" list="student-options" type="search" autocomplete="off"
+          placeholder="输入匿名 ID" required disabled>
+        <datalist id="student-options"></datalist>
+        <button id="locate-student" class="button button-primary" type="submit" disabled>定位</button>
+        <button id="clear-selection" class="button" type="button" disabled>清除选择</button>
+      </form>
+    </section>
+
+    <div class="chart-grid">
+      <section class="panel chart-panel" aria-labelledby="scatter-title">
+        <header class="chart-heading">
+          <h2 id="scatter-title">自评与实际中心性</h2>
+          <p>对角线下方为高估，上方为低估。点击学生或使用右上角的框选工具。</p>
+        </header>
+        <div id="scatter-view" class="chart" role="group" aria-labelledby="scatter-title"></div>
+        <p class="chart-footnote">相同十分位的点轻微错开，悬停查看原始值。</p>
+      </section>
+
+      <section class="panel chart-panel" aria-labelledby="network-title">
+        <header class="chart-heading">
+          <h2 id="network-title">班级关系网</h2>
+          <p>点大小表示入度，箭头表示关系方向。滚轮缩放，拖动平移。</p>
+        </header>
+        <div id="network-view" class="chart" role="group" aria-labelledby="network-title"></div>
+        <p class="chart-footnote">关系图保留缺少自评的学生。</p>
+      </section>
+    </div>
+
+    <section class="panel detail-panel" aria-labelledby="selection-title">
+      <h2 id="selection-title">学生详情</h2>
+      <div id="selection-detail" aria-live="polite">
+        <p>选择一个学生，查看两项指标的实际十分位与偏差。</p>
+      </div>
+    </section>
+
+    <section id="comparison-view" class="panel comparison-panel" aria-label="班级偏差对比">
+      <div id="comparison-status">
+        <h2>班级偏差对比</h2>
+        <p>班级、社区对比和指标转移矩阵将在对比面板接入后显示。</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
