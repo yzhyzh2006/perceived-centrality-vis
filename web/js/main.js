@@ -1,5 +1,5 @@
 import { createNetworkView } from "./network.js";
-import { formatGap, METRICS } from "./presentation.js";
+import { CATEGORY_LABELS, formatGap, gapCategory, METRICS } from "./presentation.js";
 import { createScatterView } from "./scatter.js";
 
 const byId = (id) => document.getElementById(id);
@@ -41,7 +41,7 @@ function showStudentDetails(container, view) {
   if (view.selectedIds.size !== 1) {
     const message = document.createElement("p");
     message.textContent = view.selectionSource === null
-      ? "选择一个学生，查看两项指标的实际十分位与偏差。"
+      ? "点选任一图中的学生，可查看两项指标的实际十分位与偏差。"
       : `已选中 ${view.selectedIds.size} 名学生。`;
     container.append(message);
     return;
@@ -57,10 +57,6 @@ function showStudentDetails(container, view) {
     ["跨社区邻居比例", Number.isFinite(student.crossCommunityNeighborRatio)
       ? formatting.format(student.crossCommunityNeighborRatio) : "—"],
   ];
-  for (const metric of new Set([view.metric, view.comparisonMetric])) {
-    details.push([METRICS[metric], `实际 ${rankingText(student.actualDeciles[metric])} · 偏差 ${formatGap(student.gaps[metric])}`]);
-  }
-
   const list = document.createElement("dl");
   list.className = "student-details";
   for (const [label, value] of details) {
@@ -72,7 +68,24 @@ function showStudentDetails(container, view) {
     group.append(term, description);
     list.append(group);
   }
-  container.append(list);
+  const rankings = document.createElement("dl");
+  rankings.className = "rankings";
+  for (const metric of new Set([view.metric, view.comparisonMetric])) {
+    const group = document.createElement("div");
+    const term = document.createElement("dt");
+    term.textContent = METRICS[metric];
+    const reading = document.createElement("dd");
+    reading.textContent = `实际 ${rankingText(student.actualDeciles[metric])}`;
+    const badge = document.createElement("span");
+    const gap = student.gaps[metric];
+    const category = gapCategory(gap);
+    badge.className = `gap gap-${category}`;
+    badge.textContent = `${CATEGORY_LABELS[category]} · 偏差 ${formatGap(gap)}`;
+    reading.append(" ", badge);
+    group.append(term, reading);
+    rankings.append(group);
+  }
+  container.append(list, rankings);
 }
 
 function startDashboard(dataset) {
@@ -103,6 +116,7 @@ function startDashboard(dataset) {
   const clearButton = byId("clear-selection");
   const comparisonContainer = byId("comparison-view");
   const comparisonStatus = byId("comparison-status");
+  byId("dataset-summary").textContent = `全量数据　${classes.length} 个班级 · ${nodes.length} 名学生`;
   const scatter = createScatterView(byId("scatter-view"), (ids) => setSelection(ids, "scatter"));
   const network = createNetworkView(byId("network-view"), (ids) => setSelection(ids, "network"));
   let comparisonView;
@@ -199,17 +213,15 @@ function startDashboard(dataset) {
       reversal: countReversals(scopedNodes, state),
     };
     const validCount = scopedNodes.filter((node) => Number.isFinite(node.gaps[state.metric])).length;
-    const scope = [
+    byId("scope-name").textContent = [
       state.classId === null ? "全部班级" : `班级 ${state.classId}`,
       state.communityId === null ? null : `社区 ${state.communityId.split(":").at(-1)}`,
-      `${scopedNodes.length} 名学生`,
-      `${scopedEdges.length} 条关系`,
-      `主指标有效 ${validCount}/${scopedNodes.length} 人`,
-    ].filter(Boolean);
-    byId("scope-summary").textContent = scope.join(" · ");
-    const count = document.createElement("strong");
-    count.textContent = `${view.reversal.count}/${view.reversal.eligibleCount} 人`;
-    byId("reversal-summary").replaceChildren("判断反转 ", count);
+    ].filter(Boolean).join(" / ");
+    byId("scope-students").textContent = `${scopedNodes.length} 名学生`;
+    byId("scope-edges").textContent = `${scopedEdges.length} 条关系`;
+    byId("scope-valid").textContent = `主指标有效 ${validCount}/${scopedNodes.length} 人`;
+    byId("reversal-count").textContent = String(view.reversal.count);
+    byId("reversal-base").textContent = `/${view.reversal.eligibleCount} 人`;
     byId("threshold-value").value = `≥ ${state.threshold} 档`;
     threshold.setAttribute("aria-valuetext", `两项绝对偏差均至少 ${state.threshold} 档`);
     clearButton.disabled = state.selectionSource === null;
@@ -285,6 +297,12 @@ function startDashboard(dataset) {
 
 async function initialize() {
   const status = byId("app-status");
+  const filterToggle = byId("filter-toggle");
+  filterToggle.addEventListener("click", () => {
+    const expanded = filterToggle.getAttribute("aria-expanded") === "false";
+    filterToggle.setAttribute("aria-expanded", String(expanded));
+    filterToggle.textContent = expanded ? "收起筛选" : "展开筛选";
+  });
   if (!window.echarts) {
     status.textContent = "图表库载入失败，请确认网络可访问 jsDelivr，然后重新载入页面。";
     status.classList.add("status-error");

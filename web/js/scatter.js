@@ -10,6 +10,61 @@ import {
 const STUDENT_SERIES = 'ranked-students';
 const AXIS_COLOR = '#576c73';
 
+function deviationRegions(_params, api) {
+  const lowerLeft = api.coord([0, 0]);
+  const lowerRight = api.coord([11, 0]);
+  const upperLeft = api.coord([0, 11]);
+  const upperRight = api.coord([11, 11]);
+  return {
+    type: 'group',
+    children: [
+      {
+        type: 'polygon',
+        shape: { points: [lowerLeft, upperLeft, upperRight] },
+        style: { fill: 'rgba(71, 148, 180, 0.08)' },
+      },
+      {
+        type: 'polygon',
+        shape: { points: [lowerLeft, lowerRight, upperRight] },
+        style: { fill: 'rgba(209, 128, 83, 0.09)' },
+      },
+      {
+        type: 'text',
+        style: {
+          text: '低估',
+          x: upperLeft[0] + 8,
+          y: upperLeft[1] + 5,
+          fill: CATEGORY_COLORS.under,
+          font: '600 11px sans-serif',
+        },
+      },
+      {
+        type: 'text',
+        style: {
+          text: '高估',
+          x: lowerRight[0] - 8,
+          y: lowerRight[1] - 5,
+          align: 'right',
+          verticalAlign: 'bottom',
+          fill: CATEGORY_COLORS.over,
+          font: '600 11px sans-serif',
+        },
+      },
+      {
+        type: 'text',
+        style: {
+          text: '自评＝实际',
+          x: upperRight[0] - 10,
+          y: upperRight[1] + 5,
+          align: 'right',
+          fill: '#4a6970',
+          font: '11px sans-serif',
+        },
+      },
+    ],
+  };
+}
+
 function rankAxis(name, location, gap) {
   return {
     type: 'value',
@@ -48,25 +103,30 @@ function buildPoints({ nodes, metric, selectedIds, selectionSource }) {
     const columns = Math.ceil(Math.sqrt(group.length));
     const rows = Math.ceil(group.length / columns);
     const spacing = columns === 1 ? 0 : Math.min(0.4, 0.72 / (columns - 1));
+    const diagonalSpacing = group.length === 1 ? 0 : Math.min(0.36, 0.82 / (group.length - 1));
     group.forEach((node, index) => {
       const column = index % columns;
       const row = Math.floor(index / columns);
       const rowSize = Math.min(columns, group.length - row * columns);
       const selected = selectedIds.has(node.id);
+      const actual = node.actualDeciles[metric];
+      const onDiagonal = node.perceivedDecile === actual;
+      const diagonalOffset = (index - (group.length - 1) / 2) * diagonalSpacing;
+      const offsetX = onDiagonal ? diagonalOffset : (column - (rowSize - 1) / 2) * spacing;
+      const offsetY = onDiagonal ? diagonalOffset : (row - (rows - 1) / 2) * spacing;
       const point = {
         id: node.id,
         name: node.id,
         node,
-        value: [
-          node.perceivedDecile + (column - (rowSize - 1) / 2) * spacing,
-          node.actualDeciles[metric] + (row - (rows - 1) / 2) * spacing,
-        ],
-        symbolSize: selected ? pointSize + 4 : pointSize,
+        value: [node.perceivedDecile + offsetX, actual + offsetY],
+        symbolSize: selected ? pointSize + 5 : pointSize,
         itemStyle: {
           color: CATEGORY_COLORS[gapCategory(node.gaps[metric])],
-          opacity: selectionActive && !selected ? 0.23 : 0.92,
-          borderColor: selected ? '#162e36' : '#ffffff',
-          borderWidth: selected ? 1.8 : 0.6,
+          opacity: selectionActive && !selected ? 0.21 : 0.94,
+          borderColor: selected ? '#14323d' : '#ffffff',
+          borderWidth: selected ? 2.1 : 0.7,
+          shadowBlur: selected ? 6 : 0,
+          shadowColor: 'rgba(24, 51, 59, 0.22)',
         },
         label: { show: selected && selectedIds.size === 1 },
       };
@@ -82,13 +142,22 @@ function tooltip(node, metric, comparisonMetric) {
   const metricRows = readings.map(key => {
     const gap = node.gaps[key];
     const category = gapCategory(gap);
-    return `${METRICS[key]} ${node.actualDeciles[key] ?? '—'} 档 · ${CATEGORY_LABELS[category]} ${formatGap(gap)}`;
+    const reading = node.actualDeciles[key];
+    const actual = Number.isFinite(reading) ? `${reading} 档` : '—';
+    const difference = Number.isFinite(gap) ? `${CATEGORY_LABELS[category]} ${formatGap(gap)}` : CATEGORY_LABELS[category];
+    return `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:4px">
+      <span>${METRICS[key]} <strong>${actual}</strong></span>
+      <strong style="color:${CATEGORY_COLORS[category]}">${difference}</strong>
+    </div>`;
   });
-  return [
-    `<strong>学生 ${escapeHtml(node.id)}</strong> · 班级 ${escapeHtml(node.classId)}`,
-    `自评 ${node.perceivedDecile} 档`,
-    ...metricRows,
-  ].join('<br>');
+  return `<div style="min-width:160px">
+    <div style="display:flex;justify-content:space-between;gap:16px;padding-bottom:5px;margin-bottom:4px;border-bottom:1px solid #dde9e8">
+      <strong>学生 ${escapeHtml(node.id)}</strong>
+      <span style="color:#526b74">班级 ${escapeHtml(node.classId)}</span>
+    </div>
+    <div>自评 <strong>${node.perceivedDecile} 档</strong></div>
+    ${metricRows.join('')}
+  </div>`;
 }
 
 export function createScatterView(container, onSelect) {
@@ -137,11 +206,12 @@ export function createScatterView(container, onSelect) {
           enabled: true,
           label: { description: `${METRICS[view.metric]}与自评的散点图，共 ${points.length} 位有两项读数的学生。` },
         },
-        grid: { left: 44, right: 18, top: 29, bottom: 52 },
+        grid: { left: 44, right: 18, top: 33, bottom: 48 },
         tooltip: {
           trigger: 'item',
           confine: true,
           borderColor: '#d6e3e1',
+          padding: [8, 11],
           textStyle: { color: '#18333b', fontSize: 12, lineHeight: 20 },
           formatter: ({ data }) => data?.node ? tooltip(data.node, view.metric, view.comparisonMetric) : '',
         },
@@ -175,16 +245,28 @@ export function createScatterView(container, onSelect) {
           id: STUDENT_SERIES,
           type: 'scatter',
           data: points,
-          label: { color: '#18333b', fontWeight: 600, fontSize: 11, position: 'top', formatter: '{b}' },
+          label: {
+            color: '#ffffff', backgroundColor: '#173941', borderRadius: 4, padding: [3, 5],
+            fontWeight: 600, fontSize: 11, position: 'top', distance: 7, formatter: '{b}',
+          },
           labelLayout: { hideOverlap: true },
           emphasis: { scale: 1.35, itemStyle: { opacity: 1 } },
           markLine: {
             silent: true,
             symbol: 'none',
             label: { show: false },
-            lineStyle: { color: '#899c9e', type: 'dashed', width: 1.25, opacity: 0.9 },
+            lineStyle: { color: '#56777d', type: 'dashed', width: 1.35, opacity: 0.83 },
             data: [[{ coord: [0, 0] }, { coord: [11, 11] }]],
           },
+        }, {
+          id: 'deviation-regions',
+          type: 'custom',
+          coordinateSystem: 'cartesian2d',
+          renderItem: deviationRegions,
+          data: [0],
+          silent: true,
+          tooltip: { show: false },
+          z: 0,
         }],
       });
     },

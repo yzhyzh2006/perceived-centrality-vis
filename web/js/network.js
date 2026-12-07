@@ -1,39 +1,117 @@
 import { CATEGORY_COLORS, CATEGORY_LABELS, METRICS, escapeHtml, formatGap, gapCategory } from './presentation.js';
 
-function nodePositions(nodes) {
-  const communities = new Map();
+function networkLayout(nodes, edges) {
+  const groupsById = new Map();
   for (const node of nodes) {
-    if (!communities.has(node.communityId)) communities.set(node.communityId, []);
-    communities.get(node.communityId).push(node);
+    if (!groupsById.has(node.communityId)) {
+      groupsById.set(node.communityId, { id: node.communityId, members: [], ties: new Map(), externalDegree: 0 });
+    }
+    groupsById.get(node.communityId).members.push(node);
   }
 
-  const groups = [...communities.entries()].sort(([first], [second]) =>
-    first.localeCompare(second, 'zh-CN', { numeric: true })
+  const studentsById = new Map(nodes.map((node) => [node.id, node]));
+  for (const { source, target } of edges) {
+    const first = groupsById.get(studentsById.get(source).communityId);
+    const second = groupsById.get(studentsById.get(target).communityId);
+    if (first === second) continue;
+    first.ties.set(second.id, (first.ties.get(second.id) ?? 0) + 1);
+    second.ties.set(first.id, (second.ties.get(first.id) ?? 0) + 1);
+    first.externalDegree += 1;
+    second.externalDegree += 1;
+  }
+
+  const groups = [...groupsById.values()].sort((first, second) =>
+    second.externalDegree - first.externalDegree || second.members.length - first.members.length ||
+    first.id.localeCompare(second.id, 'zh-CN', { numeric: true })
   );
-  const columns = Math.ceil(Math.sqrt(groups.length * 1.25));
-  const rows = Math.ceil(groups.length / columns);
+  for (const group of groups) {
+    group.radius = 28 * Math.sqrt(group.members.length - 1);
+    group.x = 0;
+    group.y = 0;
+  }
+
+  // Position the most connected community at the center when there is room, then
+  // order the outer communities so their stronger connections tend to stay local.
+  const orbit = groups.length > 4 ? groups.slice(1) : [...groups];
+  for (let index = 1; index < orbit.length; index += 1) {
+    const previous = orbit[index - 1];
+    let closest = index;
+    for (let candidate = index + 1; candidate < orbit.length; candidate += 1) {
+      if ((previous.ties.get(orbit[candidate].id) ?? 0) > (previous.ties.get(orbit[closest].id) ?? 0)) {
+        closest = candidate;
+      }
+    }
+    [orbit[index], orbit[closest]] = [orbit[closest], orbit[index]];
+  }
+
+  if (orbit.length > 1) {
+    const spacing = 34;
+    const angleOffset = orbit.length % 2 ? -Math.PI / 2 : -Math.PI / orbit.length;
+    const offsets = orbit.map((group, index) => {
+      const angle = angleOffset + index * 2 * Math.PI / orbit.length;
+      return { group, x: Math.cos(angle), y: 0.8 * Math.sin(angle) };
+    });
+    if (groups.length > 4) offsets.push({ group: groups[0], x: 0, y: 0 });
+    let radius = 0;
+    for (const [index, first] of offsets.entries()) {
+      for (const second of offsets.slice(index + 1)) {
+        const separation = Math.hypot(first.x - second.x, first.y - second.y);
+        radius = Math.max(radius, (first.group.radius + second.group.radius + spacing) / separation);
+      }
+    }
+    offsets.forEach(({ group, x, y }) => {
+      group.x = radius * x;
+      group.y = radius * y;
+    });
+  }
+
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   const positions = new Map();
-
-  groups.forEach(([, members], groupIndex) => {
-    const row = Math.floor(groupIndex / columns);
-    const rowSize = Math.min(columns, groups.length - row * columns);
-    const centerX = (groupIndex % columns - (rowSize - 1) / 2) * 2.25;
-    const centerY = (row - (rows - 1) / 2) * 2.05;
-
-    // Keep each community together and place higher-indegree members closer to its center.
-    members.sort((first, second) => second.indegree - first.indegree || first.id.localeCompare(second.id));
-    members.forEach((node, memberIndex) => {
-      const radius = 0.235 * Math.sqrt(memberIndex);
+  for (const group of groups) {
+    group.members.sort((first, second) => second.indegree - first.indegree || first.id.localeCompare(second.id));
+    group.members.forEach((node, memberIndex) => {
+      const radius = 28 * Math.sqrt(memberIndex);
       const angle = goldenAngle * memberIndex;
       positions.set(node.id, {
-        x: centerX + radius * Math.cos(angle),
-        y: centerY + radius * Math.sin(angle),
+        x: group.x + radius * Math.cos(angle),
+        y: group.y + radius * Math.sin(angle),
       });
     });
-  });
+  }
 
-  return positions;
+  const points = [...positions.values()];
+  const minX = Math.min(...points.map(({ x }) => x));
+  const maxX = Math.max(...points.map(({ x }) => x));
+  const minY = Math.min(...points.map(({ y }) => y));
+  const maxY = Math.max(...points.map(({ y }) => y));
+  const outline = {
+    left: Math.max(...groups.map(({ x, radius }) => minX - (x - radius))),
+    right: Math.max(...groups.map(({ x, radius }) => x + radius - maxX)),
+    top: Math.max(...groups.map(({ y, radius }) => minY - (y - radius))),
+    bottom: Math.max(...groups.map(({ y, radius }) => y + radius - maxY)),
+  };
+  return { positions, groups, studentsById, outline, width: maxX - minX || 2, height: maxY - minY || 2, nodeCount: nodes.length };
+}
+
+function graphBounds(chart, layout, autoClass) {
+  const chartWidth = chart.getWidth();
+  const chartHeight = chart.getHeight();
+  const topMargin = autoClass ? 57 : 40;
+  const chartPadding = chartWidth < 400 ? 25 : 35;
+  const availableWidth = Math.max(1, chartWidth - 2 * chartPadding);
+  const availableHeight = Math.max(1, chartHeight - topMargin - 32);
+  const maxScale = layout.nodeCount < 6 ? 1.15 : 1.6;
+  const { outline } = layout;
+  const totalWidth = layout.width + outline.left + outline.right;
+  const totalHeight = layout.height + outline.top + outline.bottom;
+  // ECharts clips arrowheads using the horizontal scale. Keep both axes at the same scale.
+  const scale = Math.min(availableWidth / totalWidth, availableHeight / totalHeight, maxScale);
+  return {
+    left: chartPadding + (availableWidth - totalWidth * scale) / 2 + outline.left * scale,
+    top: topMargin + (availableHeight - totalHeight * scale) / 2 + outline.top * scale,
+    width: layout.width * scale,
+    height: layout.height * scale,
+  };
 }
 
 function tooltipFor(metric, comparisonMetric) {
@@ -65,21 +143,65 @@ const labelStyle = {
   distance: 5,
   fontSize: 11,
   fontWeight: 600,
-  color: '#172e33',
-  backgroundColor: '#fbfdfc',
-  borderRadius: 3,
-  padding: [2, 4],
+  color: '#fff',
+  backgroundColor: '#162d40',
+  borderRadius: 4,
+  padding: [3, 5],
 };
 
 export function createNetworkView(container, onSelect) {
-  const chart = window.echarts.init(container);
+  const { graphic, init } = window.echarts;
+  const chart = init(container);
+  const chartRenderer = chart.getZr();
+  const communityLayer = new graphic.Group({ silent: true });
   let currentScope = null;
+  let layout = null;
+  let autoClass = false;
   let selectedIds = new Set();
+
+  function drawCommunityOutlines() {
+    communityLayer.removeAll();
+    if (!layout) {
+      chartRenderer.remove(communityLayer);
+      return;
+    }
+
+    const toPixel = (point) => chart.convertToPixel({ seriesId: 'class-network' }, point);
+    for (const group of layout.groups) {
+      const [centerX, centerY] = toPixel([group.x, group.y]);
+      const [right, bottom] = toPixel([group.x + group.radius, group.y + group.radius]);
+      const [unitX] = toPixel([group.x + 1, group.y]);
+      const radius = Math.max(right - centerX, bottom - centerY) + Math.min(15, 16 * (unitX - centerX));
+      communityLayer.add(new graphic.Circle({
+        shape: { cx: centerX, cy: centerY, r: radius },
+        style: { fill: 'rgba(225, 242, 239, .55)', stroke: '#c2ddda', lineWidth: 1 },
+        silent: true,
+      }));
+      communityLayer.add(new graphic.Text({
+        z: 1,
+        style: {
+          text: `社区 ${group.id.split(':').at(-1)}`,
+          x: centerX,
+          y: centerY - radius - 1,
+          align: 'center',
+          verticalAlign: 'bottom',
+          font: '600 10px sans-serif',
+          fill: '#386d6c',
+          backgroundColor: '#f1f8f7',
+          borderRadius: 4,
+          padding: [2, 5],
+        },
+        silent: true,
+      }));
+    }
+    chartRenderer.add(communityLayer);
+  }
 
   chart.on('click', { seriesType: 'graph', dataType: 'node' }, ({ data }) => {
     onSelect(selectedIds.size === 1 && selectedIds.has(data.id) ? [] : [data.id]);
   });
-  chart.getZr().on('click', (event) => {
+  chart.on('graphRoam', drawCommunityOutlines);
+  chartRenderer.on('click', (event) => {
     if (!event.target) onSelect([]);
   });
 
@@ -89,9 +211,11 @@ export function createNetworkView(container, onSelect) {
     const selectedClasses = new Set(view.nodes.filter((node) => selectedIds.has(node.id)).map((node) => node.classId));
     const visibleClass = explicitClass ?? (selectedClasses.size === 1 ? selectedClasses.values().next().value : null);
     const nodes = view.nodes.filter((node) => node.classId === visibleClass);
+    autoClass = explicitClass == null;
 
     if (!nodes.length) {
       currentScope = null;
+      layout = null;
       const message = visibleClass ? '当前范围内没有学生' : '选择一个班级查看关系';
       chart.setOption({
         title: {
@@ -104,25 +228,51 @@ export function createNetworkView(container, onSelect) {
         },
         aria: { enabled: true, label: { description: message } },
       }, { notMerge: true });
+      drawCommunityOutlines();
       return;
     }
 
     const scope = `${visibleClass}/${view.communityId ?? ''}/${explicitClass ?? 'auto'}`;
     const isNewScope = scope !== currentScope;
     currentScope = scope;
-    const positions = nodePositions(nodes);
     const hasSelection = selectedIds.size > 0 || view.selectionSource === 'comparison';
-    const edges = view.edges.filter(({ source, target }) => positions.has(source) && positions.has(target));
+    const activeStudentIds = new Set(nodes.map((node) => node.id));
+    const edges = view.edges.filter(({ source, target }) => activeStudentIds.has(source) && activeStudentIds.has(target));
+    if (isNewScope) layout = networkLayout(nodes, edges);
+
+    const focusOnOneStudent = selectedIds.size === 1;
+    const neighbors = new Set();
     const directions = new Set(edges.map(({ source, target }) => `${source}/${target}`));
+    const links = edges.map(({ source, target }) => {
+      const sourceSelected = selectedIds.has(source);
+      const targetSelected = selectedIds.has(target);
+      const isIncident = focusOnOneStudent && (sourceSelected || targetSelected);
+      if (isIncident) neighbors.add(sourceSelected ? target : source);
+      const isHighlighted = isIncident || (sourceSelected && targetSelected);
+      const isCrossCommunity = layout.studentsById.get(source).communityId !== layout.studentsById.get(target).communityId;
+      return {
+        source,
+        target,
+        isHighlighted,
+        symbolSize: [0, isHighlighted ? 9 : 6],
+        lineStyle: {
+          color: isHighlighted ? '#247d72' : (isCrossCommunity ? '#436c76' : '#75949f'),
+          opacity: isHighlighted ? 0.94 : (hasSelection ? 0.15 : (isCrossCommunity ? 0.50 : 0.58)),
+          width: isHighlighted ? 2.2 : 1.05,
+          curveness: directions.has(`${target}/${source}`) ? 0.13 : 0,
+        },
+      };
+    });
+    links.sort((first, second) => Number(first.isHighlighted) - Number(second.isHighlighted));
 
     chart.setOption({
       animation: false,
       title: {
-        show: explicitClass == null,
+        show: autoClass,
         text: `班级 ${visibleClass}`,
         left: 'center',
         top: 8,
-        textStyle: { color: '#344f55', fontSize: 13, fontWeight: 600 },
+        textStyle: { color: '#162d40', fontSize: 13, fontWeight: 600 },
       },
       tooltip: { trigger: 'item', confine: true, formatter: tooltipFor(view.metric, view.comparisonMetric) },
       aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系` } },
@@ -130,48 +280,36 @@ export function createNetworkView(container, onSelect) {
         id: 'class-network',
         type: 'graph',
         layout: 'none',
-        left: nodes.length < 8 ? '22%' : 34,
-        right: nodes.length < 8 ? '22%' : 34,
-        top: explicitClass == null ? 62 : 35,
-        bottom: 32,
+        ...graphBounds(chart, layout, autoClass),
         roam: true,
         scaleLimit: { min: 0.7, max: 4 },
         data: nodes.map((node) => {
           const isSelected = selectedIds.has(node.id);
+          const isNeighbor = neighbors.has(node.id);
           const gap = node.gaps[view.metric];
+          const faded = hasSelection && !isSelected && !isNeighbor;
+          const baseSize = nodes.length > 65 ? 8 : 10;
           return {
             id: node.id,
             name: node.id,
             student: node,
-            ...positions.get(node.id),
-            symbolSize: 11 + Math.min(10, Math.sqrt(node.indegree) * 2.15) + (isSelected ? 4 : 0),
+            ...layout.positions.get(node.id),
+            symbolSize: baseSize + Math.min(9, Math.sqrt(node.indegree) * 1.95) + (isSelected ? 4 : 0),
             itemStyle: {
               color: CATEGORY_COLORS[gapCategory(gap)],
-              opacity: hasSelection && !isSelected ? 0.28 : 1,
-              borderColor: isSelected ? '#17343c' : '#fff',
-              borderWidth: isSelected ? 2.5 : 1,
+              opacity: faded ? 0.27 : 1,
+              borderColor: isSelected ? '#162d40' : (isNeighbor ? '#247d72' : '#fff'),
+              borderWidth: isSelected ? 2.5 : (isNeighbor ? 2 : 1),
             },
             label: { ...labelStyle, show: isSelected && selectedIds.size <= 4 },
           };
         }),
-        links: edges.map(({ source, target }) => {
-          const isIncident = selectedIds.has(source) || selectedIds.has(target);
-          return {
-            source,
-            target,
-            lineStyle: {
-              color: isIncident ? '#42626b' : '#809499',
-              opacity: hasSelection ? (isIncident ? 0.66 : 0.12) : 0.44,
-              width: isIncident ? 1.55 : 0.85,
-              curveness: directions.has(`${target}/${source}`) ? 0.16 : 0,
-            },
-          };
-        }),
+        links,
         edgeSymbol: ['none', 'arrow'],
-        edgeSymbolSize: [0, 6],
         emphasis: { label: { ...labelStyle, show: true }, itemStyle: { opacity: 1 } },
       }],
     }, { notMerge: isNewScope });
+    drawCommunityOutlines();
   }
 
   return {
@@ -179,6 +317,10 @@ export function createNetworkView(container, onSelect) {
     resize() {
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();
+      if (layout) {
+        chart.setOption({ series: [{ id: 'class-network', ...graphBounds(chart, layout, autoClass) }] });
+        drawCommunityOutlines();
+      }
     },
   };
 }
