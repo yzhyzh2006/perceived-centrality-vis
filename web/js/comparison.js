@@ -1,4 +1,21 @@
-import { gapCategory, CATEGORY_LABELS, METRICS } from "./presentation.js";
+import { escapeHtml, gapCategory, CATEGORY_LABELS, METRICS } from "./presentation.js";
+
+const percentFormat = new Intl.NumberFormat("zh-CN", {
+  style: "percent", maximumFractionDigits: 1,
+});
+
+function percentageAxis(name) {
+  return {
+    type: "value",
+    name,
+    min: 0,
+    max: 1,
+    interval: 0.25,
+    nameTextStyle: { color: "#4c6370" },
+    splitLine: { lineStyle: { color: "#e4ebed", type: "dashed" } },
+    axisLabel: { color: "#4c6370", formatter: value => percentFormat.format(value) },
+  };
+}
 
 export function createComparisonView(container, callbacks) {
   // 复用页面骨架的排版
@@ -12,6 +29,7 @@ export function createComparisonView(container, callbacks) {
         <button id="btn-mode-class" class="active">全班对比</button>
         <button id="btn-mode-community">社区对比</button>
         <button id="btn-mode-matrix">指标转移矩阵</button>
+        <button id="btn-mode-cross-community">跨社区联系</button>
       </div>
     </div>
     <div id="echarts-container"></div>
@@ -26,6 +44,7 @@ export function createComparisonView(container, callbacks) {
     class: container.querySelector("#btn-mode-class"),
     community: container.querySelector("#btn-mode-community"),
     matrix: container.querySelector("#btn-mode-matrix"),
+    crossCommunity: container.querySelector("#btn-mode-cross-community"),
   };
   const hint = container.querySelector("#panel-hint");
 
@@ -46,15 +65,9 @@ function renderLogic(view) {
   if (currentMode === "class") {
     // 全班对比：全部原始数据，画出所有班级
     chartNodes = view.dataset.nodes;
-  } else if(currentMode === "community"){
-    //只过滤班级，忽略communityId，保留该班级下全部社区学生！
-    if(classId === null){
-      // classId=null：全部班级，拿全部学生
-      chartNodes = view.dataset.nodes;
-    }else{
-      // 指定班级：只筛选班级，不筛社区
-      chartNodes = view.dataset.nodes.filter(n => n.classId === classId);
-    }
+  } else if (currentMode === "community") {
+    // 社区编号属于各自的班级。选中某个社区后仍保留该班的其他社区用于对比。
+    chartNodes = classId ? view.dataset.nodes.filter(n => n.classId === classId) : [];
   }else{
     // matrix矩阵：正常使用已经过滤完的 view.nodes（classId+communityId同时生效）
     chartNodes = view.nodes;
@@ -103,6 +116,12 @@ function renderLogic(view) {
           callbacks.onStudentsSelect(window._matrixCellData[key]);
         }
       }
+    } else if (currentMode === "crossCommunity") {
+      const group = chartInstance.getOption().series[0].data[res[0]];
+      if (group?.studentIds.length) {
+        activeCellKey = null;
+        callbacks.onStudentsSelect(group.studentIds);
+      }
     }
   });
 
@@ -111,9 +130,10 @@ function renderLogic(view) {
     drawBarChart(chartNodes, "classId", metric, "班级", false, classId);
   } else if (currentMode === "community") {
     if (chartNodes.length === 0) {
-      hint.textContent = "当前筛选条件下没有学生数据";
+      const title = classId ? "当前班级没有学生数据" : "请先选择一个班级";
+      hint.textContent = classId ? title : "在上方班级筛选器选择一个班级，即可查看该班的社区对比。";
       chartInstance.clear();
-      chartInstance.setOption({ title: { text: '无数据', left: 'center', top: 'center', textStyle: { color: '#889' } } });
+      chartInstance.setOption({ title: { text: title, left: 'center', top: 'center', textStyle: { color: '#889' } } });
       return;
     }
     hint.textContent = `点击柱子可筛选对应社区；全部社区保留展示，选中项高亮淡化其余。当前范围：${scopeText}`;
@@ -126,8 +146,13 @@ function renderLogic(view) {
       chartInstance.setOption({ title: { text: '无数据', left: 'center', top: 'center', textStyle: { color: '#889' } } });
       return;
     }
-    hint.textContent = `纵轴为主指标，横轴为对照指标。点击格子高亮学生。当前范围：${scopeText}`;
+    const centerHint = view.threshold > 1
+      ? `「未达阈值」表示偏差绝对值小于 ${view.threshold} 档。`
+      : "「一致」表示偏差为 0。";
+    hint.textContent = `纵轴为主指标，横轴为对照指标。${centerHint}点击格子高亮学生。当前范围：${scopeText}`;
     drawMatrix(chartNodes, metric, comparisonMetric, activeCellKey, view.threshold);
+  } else if (currentMode === "crossCommunity") {
+    drawCrossCommunityChart(view, scopeText);
   }
 }
 
@@ -145,6 +170,7 @@ function renderLogic(view) {
     });
 
     const categories = Object.keys(stats).sort((a,b) => a.localeCompare(b, undefined, {numeric: true}));
+    const totals = categories.map(key => stats[key].over + stats[key].equal + stats[key].under);
     
     const colorOver = '#e78a6b';  // 柔和橘红
     const colorEqual = '#b0c4c9'; // 柔和灰蓝
@@ -152,15 +178,19 @@ function renderLogic(view) {
 
     // 【新增】一个内部函数，用来生成带有高亮/淡化效果的数据项
     const buildSeriesData = (key) => {
-      return categories.map(c => {
+      return categories.map((c, index) => {
         // 判断当前项是不是选中的那一项
         const isActive = activeId !== null && String(c) === String(activeId);
         
         // 如果当前有选中项（activeId !== null），且这一项不是选中的，则半透明
         const opacity = activeId === null ? 1 : (isActive ? 1 : 0.45);
 
+        const count = stats[c][key];
+        const total = totals[index];
         return {
-          value: stats[c][key],
+          value: total ? count / total : 0,
+          count,
+          total,
           itemStyle: { 
             opacity,
             shadowBlur: isActive ? 6 : 0,
@@ -191,7 +221,16 @@ function renderLogic(view) {
         trigger: 'axis', 
         axisPointer: { type: 'shadow' },
         backgroundColor: 'rgba(22, 45, 64, 0.9)',
-        textStyle: { color: '#fff' }
+        textStyle: { color: '#fff' },
+        formatter(items) {
+          if (!items.length) return "";
+          const { name, data: { total } } = items[0];
+          const header = `${escapeHtml(name)} · 有效 ${total} 人`;
+          if (!total) return header;
+          return [header, ...items.map(({ marker, seriesName, data }) =>
+            `${marker}${escapeHtml(seriesName)} ${data.count} 人（${percentFormat.format(data.value)}）`,
+          )].join("<br>");
+        },
       },
       grid: { left: '8%', right: '10%', bottom: '5%', top: '15%', containLabel: true },
       xAxis: { 
@@ -199,17 +238,12 @@ function renderLogic(view) {
         data: categories.map(c => `${labelPrefix} ${c}`),
         axisLine: { lineStyle: { color: '#d4dfe2' } },
         axisLabel: { margin: 10,
+            formatter: (label, index) => `${label}\n有效 ${totals[index]} 人`,
             fontWeight: (value, index) => (activeId !== null && String(categories[index]) === String(activeId)) ? 'bold' : 'normal',
             color: (value, index) => (activeId !== null && String(categories[index]) === String(activeId)) ? '#162d40' : '#4c6370'
          } 
       },
-      yAxis: { 
-        type: 'value', 
-        name: '人数', 
-        nameTextStyle: { color: '#4c6370', padding: [0, 0, 0, -25] },
-        splitLine: { lineStyle: { color: '#e4ebed', type: 'dashed' } },
-        axisLabel: { color: '#4c6370' }
-      },
+      yAxis: percentageAxis("偏差比例"),
       series: [
         { 
           name: CATEGORY_LABELS['over'], 
@@ -241,9 +275,57 @@ function renderLogic(view) {
     chartInstance.setOption(option);
   }
 
+  function drawCrossCommunityChart(view, scopeText) {
+    chartInstance.clear();
+    if (!view.classId) {
+      hint.textContent = "在上方选择一个班级后，比较两组学生的反转率。";
+      chartInstance.setOption({
+        title: { text: "请先选择一个班级", left: "center", top: "center", textStyle: { color: "#889" } },
+      });
+      return;
+    }
+
+    const groups = [
+      { name: "无跨社区邻居", total: 0, studentIds: [] },
+      { name: "有跨社区邻居", total: 0, studentIds: [] },
+    ];
+    for (const node of view.nodes) {
+      const ratio = node.crossCommunityNeighborRatio;
+      if (!Number.isFinite(ratio) || !Number.isFinite(node.gaps[view.metric]) ||
+          !Number.isFinite(node.gaps[view.comparisonMetric])) continue;
+      const group = groups[ratio > 0 ? 1 : 0];
+      group.total++;
+      if (view.reversal.ids.has(node.id)) group.studentIds.push(node.id);
+    }
+
+    const data = groups.map(group => ({
+      ...group,
+      value: group.total ? group.studentIds.length / group.total : 0,
+    }));
+    const formatGroup = group => group.total
+      ? `${group.studentIds.length}/${group.total} 人（${percentFormat.format(group.value)}）`
+      : "无有效样本";
+    hint.textContent = `当前范围：${scopeText}。${METRICS[view.metric]}对照${METRICS[view.comparisonMetric]}，阈值 ${view.threshold} 档。分母为两项评分均有效且有邻居的学生。点击柱子高亮该组反转者。`;
+    chartInstance.setOption({
+      animation: false,
+      grid: { left: "8%", right: "10%", bottom: "8%", top: "16%", containLabel: true },
+      xAxis: { type: "category", data: groups.map(group => group.name) },
+      yAxis: percentageAxis("反转率"),
+      tooltip: { formatter: ({ data: group }) => `${group.name}<br>${formatGroup(group)}` },
+      series: [{
+        type: "bar",
+        barMaxWidth: 64,
+        itemStyle: { color: "#126c64" },
+        label: { show: true, position: "top", formatter: ({ data: group }) => formatGroup(group) },
+        data,
+      }],
+    });
+  }
+
   function drawMatrix(nodes, metric, comparisonMetric, activeCellKey, threshold) {
     const catToIndex = { "over": 0, "equal": 1, "under": 2 };
-    const catLabels = [CATEGORY_LABELS['over'], CATEGORY_LABELS['equal'], CATEGORY_LABELS['under']];
+    const centerLabel = threshold > 1 ? "未达阈值" : CATEGORY_LABELS.equal;
+    const catLabels = [CATEGORY_LABELS.over, centerLabel, CATEGORY_LABELS.under];
     const matrixData = []; 
     const cellStudents = {}; 
 

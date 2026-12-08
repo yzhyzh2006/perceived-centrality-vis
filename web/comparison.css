@@ -27,6 +27,7 @@
 /* 按钮组样式，统一风格 */
 .comparison-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   background: #f3f6f7;
   border: 1px solid var(--border);
   border-radius: 8px;
