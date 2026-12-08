@@ -4,28 +4,31 @@
 
 ```text
 perceived-centrality-vis/
-├── README.md                      # 项目目录说明
-├── .gitignore                     # Git 忽略规则
-├── requirements.txt               # Python 依赖，当前使用 NetworkX
+├── README.md                        # 项目目录说明
+├── .gitignore                       # Git 忽略规则
+├── requirements.txt                 # Python 依赖，当前使用 NetworkX
 ├── data/
-│   ├── README.md                  # 数据来源、许可证、字段与处理说明
+│   ├── README.md                    # 数据来源、许可证、字段与处理说明
 │   └── raw/
-│       ├── graph_nodes.csv        # 原始节点表
-│       ├── graph_edges.csv        # 原始有向关系表
-│       ├── node_level_data.csv    # 学生属性和中心性数据
-│       └── Instructions_for_Data.pdf  # 作者提供的字段说明
+│       ├── graph_nodes.csv          # 原始节点表
+│       ├── graph_edges.csv          # 原始有向关系表
+│       ├── node_level_data.csv      # 学生属性和中心性数据
+│       └── Instructions_for_Data.pdf # 作者提供的字段说明
 ├── scripts/
-│   └── prepare_data.py            # 核对 ID、计算偏差与社区，导出数据
+│   └── prepare_data.py              # 核对 ID、计算偏差与社区，导出数据
 └── web/
-    ├── index.html                 # 页面与分析控件
-    ├── style.css                  # 页面布局与公共样式
+    ├── index.html                   # 页面与分析控件
+    ├── style.css                    # 页面布局与公共样式
+    ├── comparison.css               # 对比面板（班级/社区对比、转移矩阵）样式
     ├── js/
-    │   ├── main.js                # 数据读取与共享交互状态
-    │   ├── scatter.js             # 自评与实际中心性散点图
-    │   ├── network.js             # 班级有向关系图
-    │   └── presentation.js        # 指标名称与偏差颜色
+    │   ├── main.js                  # 数据读取与共享交互状态
+    │   ├── scatter.js               # 自评与实际中心性散点图
+    │   ├── network.js               # 班级有向关系图
+    │   ├── presentation.js          # 指标名称与偏差颜色
+    │   └── comparison.js             # 对比面板组件：createComparisonView(container, callbacks)
     └── data/
-        └── centrality.json        # 前端读取的 11 个班级的处理结果
+        └── centrality.json          # 前端读取的 11 个班级的处理结果
+
 ```
 
 数据从 `data/raw/` 读入，经 `scripts/prepare_data.py` 处理后生成 `web/data/centrality.json`。数据引用、字段定义和生成命令见 [数据说明](data/README.md)。
@@ -42,9 +45,24 @@ python -m http.server 8000 --bind 127.0.0.1 --directory web
 
 选择「全部班级」，用介数中心性对照特征向量中心性时，阈值为 `1` 档的反转人数为 **110/474**，调到 `2` 档后为 **49/474**。
 
+## 对比面板口径说明
+
+- **全班对比**：使用全量班级数据，选中班级仅做柱子高亮淡化。
+- **社区对比**：仅按班级过滤、忽略当前社区筛选，展示该班级下全部社区；选中社区仅样式高亮，其余柱子保留、半透明淡化。
+- **指标转移矩阵**：遵从页面完整筛选（班级 + 社区同时生效），分类跟随反转阈值滑块动态变化。
+
+堆叠柱状图（全班 / 社区对比）基于原始偏差分类，不受反转阈值影响；3×3 转移矩阵基于当前反转阈值划分高估 / 一致 / 低估，与页面反转统计、反转案例口径对齐。
+
 ## 接入对比面板
 
-对比组件完成后，在 `web/index.html` 中给 `#comparison-view` 加上 `data-module="./comparison.js"`，并在 `<head>` 引入 `./comparison.css`。模块路径相对于 `web/js/main.js` 解析。组件导出 `createComparisonView(container, callbacks)`，返回带有 `render(view)` 的对象。
+对比组件已在 `web/index.html` 接入：`<head>` 中引入 `./comparison.css` 样式，`#comparison‑view` 节点配置 `data‑module="./comparison.js"`，模块路径相对于 `web/js/main.js` 解析。组件导出 `createComparisonView(container, callbacks)`，返回带有 `render(view)` 的对象。
+
+组件包含「全班对比」「社区对比」「指标转移矩阵」三个 Tab，点击班级柱子、社区柱子或矩阵格子时，通过回调通知主程序更新共享状态，并与散点图、关系图联动刷新：
+
+- 点击班级柱子：切换班级筛选，散点图、关系图、矩阵同步更新范围；
+- 点击社区柱子：切换社区筛选，散点图、关系图、矩阵同步更新范围；
+- 点击矩阵格子：高亮该格子对应的一批学生，散点图、关系图同步选中。
+
 
 | 回调 | 参数 |
 | --- | --- |
