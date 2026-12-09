@@ -1,8 +1,9 @@
 import { createNetworkView } from "./network.js";
-import { CATEGORY_LABELS, formatGap, gapCategory, METRICS } from "./presentation.js";
+import { CATEGORY_LABELS, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
 import { createScatterView } from "./scatter.js";
 
 const byId = (id) => document.getElementById(id);
+const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 
 async function loadData() {
   const response = await fetch(new URL("../data/centrality.json", import.meta.url));
@@ -65,29 +66,65 @@ function rankScale(student, metric) {
   return svg;
 }
 
+function renderOverview(view) {
+  const counts = { over: 0, under: 0, equal: 0, missing: 0 };
+  for (const node of view.nodes) counts[gapCategory(node.gaps[view.metric])]++;
+  const validCount = view.nodes.length - counts.missing;
+  byId("scope-name").textContent = [
+    view.classId === null ? "全部班级" : `班级 ${view.classId}`,
+    view.communityId === null ? null : `社区 ${view.communityId.split(":").at(-1)}`,
+  ].filter(Boolean).join(" / ");
+  byId("scope-valid").textContent = `${METRICS[view.metric]} · 有效样本 ${validCount}/${view.nodes.length} 人`;
+  byId("scope-students").textContent = view.nodes.length;
+  byId("scope-edges").textContent = view.edges.length;
+  byId("scope-communities").textContent = new Set(view.nodes.map(({ communityId }) => communityId)).size;
+  const { count, eligibleCount } = view.reversal;
+  byId("reversal-count").textContent = count;
+  byId("reversal-threshold-note").textContent = `两项偏差均至少 ${view.threshold} 档`;
+  byId("reversal-rate").textContent = eligibleCount ? percentFormat.format(count / eligibleCount) : "—";
+  byId("reversal-base").textContent = `${count}/${eligibleCount} 人 · 两项均有效`;
+
+  const formatShare = (n, total) => `${percentFormat.format(n / total)}（${n}/${total}）`;
+  byId("insight-gaps").textContent = validCount
+    ? `高估 ${formatShare(counts.over, validCount)} · 低估 ${formatShare(counts.under, validCount)}`
+    : "当前范围没有可计算的偏差";
+  const crossGroup = view.crossCommunityGroups?.[1];
+  byId("insight-cross").textContent = !crossGroup ? "选择一个班级查看反转率"
+    : crossGroup.total ? `反转率 ${formatShare(crossGroup.studentIds.length, crossGroup.total)} · 阈值 ${view.threshold} 档`
+    : "当前范围没有符合条件的学生";
+}
+
 function showStudentDetails(container, view) {
   if (view.selectedIds.size !== 1) {
     delete container.dataset.reading;
     const message = document.createElement("p");
     message.textContent = view.selectionSource === null
-      ? "点选任一图中的学生，可查看两项指标的实际十分位与偏差。"
+      ? "点选散点或关系网中的一名学生，可查看两项指标和反转状态。"
       : `已选中 ${view.selectedIds.size} 名学生。`;
     container.replaceChildren(message);
     return;
   }
 
   const student = view.nodes.find((node) => view.selectedIds.has(node.id));
-  const readingKey = JSON.stringify([student.id, view.metric, view.comparisonMetric]);
+  const readingKey = JSON.stringify([student.id, view.metric, view.comparisonMetric, view.threshold]);
   if (container.dataset.reading === readingKey) return;
   container.dataset.reading = readingKey;
-  const formatting = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
+  const isReversal = view.reversal.ids.has(student.id);
+  const compareIsValid = [view.metric, view.comparisonMetric].every((metric) => Number.isFinite(student.gaps[metric]));
+  const identity = document.createElement("div");
+  identity.className = "student-identity";
+  const name = document.createElement("h3");
+  name.textContent = `学生 ${student.id}`;
+  const state = document.createElement("span");
+  state.className = isReversal ? "profile-state profile-state-active" : "profile-state";
+  state.textContent = compareIsValid ? `${isReversal ? "已反转" : "未反转"} · 阈值 ${view.threshold} 档` : "缺少评分";
+  identity.append(name, state);
   const details = [
-    ["匿名 ID", student.id],
-    ["班级 / 社区", `${student.classId} / ${student.communityId.split(":").at(-1)}`],
+    ["所在社区", `班级 ${student.classId} / 社区 ${student.communityId.split(":").at(-1)}`],
     ["自评十分位", rankingText(student.perceivedDecile)],
     ["入度（关系数）", String(student.indegree)],
     ["跨社区邻居比例", Number.isFinite(student.crossCommunityNeighborRatio)
-      ? formatting.format(student.crossCommunityNeighborRatio) : "—"],
+      ? percentFormat.format(student.crossCommunityNeighborRatio) : "—"],
   ];
   const list = document.createElement("dl");
   list.className = "student-details";
@@ -123,7 +160,8 @@ function showStudentDetails(container, view) {
   key.className = "rank-key";
   key.textContent = "班内十分位 · 空心点为自评，实心点为实际";
   comparison.append(key, rankings);
-  container.replaceChildren(list, comparison);
+  identity.append(list);
+  container.replaceChildren(identity, comparison);
 }
 
 function startDashboard(dataset) {
@@ -252,20 +290,9 @@ function startDashboard(dataset) {
       classes,
       reversal: countReversals(scopedNodes, state),
     };
-    const validCount = scopedNodes.filter((node) => Number.isFinite(node.gaps[state.metric])).length;
-    byId("scope-name").textContent = [
-      state.classId === null ? "全部班级" : `班级 ${state.classId}`,
-      state.communityId === null ? null : `社区 ${state.communityId.split(":").at(-1)}`,
-    ].filter(Boolean).join(" / ");
-    byId("scope-students").textContent = `${scopedNodes.length} 名学生`;
-    byId("scope-edges").textContent = `${scopedEdges.length} 条关系`;
-    byId("scope-valid").textContent = `主指标有效 ${validCount}/${scopedNodes.length} 人`;
-    byId("reversal-count").textContent = String(view.reversal.count);
-    byId("reversal-base").textContent = `/${view.reversal.eligibleCount} 人`;
+    if (view.classId !== null) view.crossCommunityGroups = groupCrossCommunityReversals(view);
+    renderOverview(view);
     reversalIds = view.reversal.ids;
-    const share = view.reversal.eligibleCount ? view.reversal.count / view.reversal.eligibleCount : 0;
-    byId("reversal-arc").style.strokeDashoffset = String(100 * (1 - share));
-    byId("reversal-rate").textContent = view.reversal.eligibleCount ? `${Math.round(share * 100)}%` : "—";
     const selectedExample = state.selectedIds.size === 1 && reversalIds.has(state.selectedIds.values().next().value);
     exampleButton.disabled = reversalIds.size === 0 || (selectedExample && reversalIds.size === 1);
     let exampleLabel = "查看反转案例";

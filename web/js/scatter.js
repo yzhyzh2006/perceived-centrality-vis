@@ -10,57 +10,43 @@ import {
 const STUDENT_SERIES = 'ranked-students';
 const AXIS_COLOR = '#576c73';
 
-function deviationRegions(_params, api) {
-  const lowerLeft = api.coord([0, 0]);
-  const lowerRight = api.coord([11, 0]);
-  const upperLeft = api.coord([0, 11]);
-  const upperRight = api.coord([11, 11]);
+function rankRegions(_params, api) {
+  const [left, bottom] = api.coord([0, 0]);
+  const [right, top] = api.coord([11, 11]);
+  const [middleX, middleY] = api.coord([5.5, 5.5]);
+  const regions = [
+    { x: left, y: top, width: middleX - left, height: middleY - top,
+      label: '低估自己', tint: 'rgba(35, 105, 155, .09)', color: CATEGORY_COLORS.under, labelX: left + 7, labelY: top + 6 },
+    { x: middleX, y: top, width: right - middleX, height: middleY - top,
+      label: '自评与实际均较高', tint: 'rgba(29, 185, 195, .08)', color: '#2d686e', labelX: right - 7, labelY: top + 6,
+      align: 'right' },
+    { x: left, y: middleY, width: middleX - left, height: bottom - middleY,
+      label: '自评与实际均较低', tint: 'rgba(82, 112, 119, .07)', color: '#4f636f', labelX: left + 7, labelY: bottom - 6,
+      verticalAlign: 'bottom' },
+    { x: middleX, y: middleY, width: right - middleX, height: bottom - middleY,
+      label: '高估自己', tint: 'rgba(255, 138, 52, .09)', color: CATEGORY_COLORS.over, labelX: right - 7, labelY: bottom - 6,
+      align: 'right', verticalAlign: 'bottom' },
+  ];
+  const boundaryStyle = { stroke: '#99b2bd', lineWidth: 1, lineDash: [3, 3] };
   return {
     type: 'group',
     children: [
+      ...regions.map(({ x, y, width, height, tint }) => ({
+        type: 'rect', shape: { x, y, width, height }, style: { fill: tint },
+      })),
       {
-        type: 'polygon',
-        shape: { points: [lowerLeft, upperLeft, upperRight] },
-        style: { fill: 'rgba(71, 148, 180, 0.08)' },
+        type: 'line', shape: { x1: middleX, x2: middleX, y1: top, y2: bottom }, style: boundaryStyle,
       },
       {
-        type: 'polygon',
-        shape: { points: [lowerLeft, lowerRight, upperRight] },
-        style: { fill: 'rgba(209, 128, 83, 0.09)' },
+        type: 'line', shape: { x1: left, x2: right, y1: middleY, y2: middleY }, style: boundaryStyle,
       },
-      {
+      ...regions.map(({ label, color, labelX, labelY, align = 'left', verticalAlign = 'top' }) => ({
         type: 'text',
         style: {
-          text: '低估',
-          x: upperLeft[0] + 8,
-          y: upperLeft[1] + 5,
-          fill: CATEGORY_COLORS.under,
+          text: label, x: labelX, y: labelY, align, verticalAlign, fill: color,
           font: '600 11px sans-serif',
         },
-      },
-      {
-        type: 'text',
-        style: {
-          text: '高估',
-          x: lowerRight[0] - 8,
-          y: lowerRight[1] - 5,
-          align: 'right',
-          verticalAlign: 'bottom',
-          fill: CATEGORY_COLORS.over,
-          font: '600 11px sans-serif',
-        },
-      },
-      {
-        type: 'text',
-        style: {
-          text: '自评＝实际',
-          x: upperRight[0] - 10,
-          y: upperRight[1] + 5,
-          align: 'right',
-          fill: '#4a6970',
-          font: '11px sans-serif',
-        },
-      },
+      })),
     ],
   };
 }
@@ -136,6 +122,74 @@ function buildPoints({ nodes, metric, selectedIds, selectionSource }) {
   return points.concat(selectedPoints);
 }
 
+function rankComparison(point, { metric, comparisonMetric }) {
+  if (!point || metric === comparisonMetric) return null;
+  const { perceivedDecile, actualDeciles, gaps } = point.node;
+  const ranks = [actualDeciles[metric], actualDeciles[comparisonMetric]];
+  if (!ranks.every(Number.isFinite)) return null;
+  const readings = [metric, comparisonMetric].map((key, index) => ({
+    label: `${METRICS[key]} · ${ranks[index]} 档`,
+    color: CATEGORY_COLORS[gapCategory(gaps[key])],
+  }));
+  return { ranks: [perceivedDecile, ...ranks], readings };
+}
+
+function drawRankComparison({ coordSys }, api, { ranks: [self, primary, comparison], readings }) {
+  const [x, fromY] = api.coord([self, primary]);
+  const [, toY] = api.coord([self, comparison]);
+  const right = x < coordSys.x + coordSys.width / 2;
+  const [first, second] = readings;
+  const lineColor = '#195c61';
+  const label = (text, color, y) => ({
+    type: 'text',
+    style: {
+      text, x: x + (right ? 13 : -13), y,
+      align: right ? 'left' : 'right',
+      verticalAlign: 'middle',
+      font: '600 11px sans-serif',
+      lineHeight: 16,
+      fill: color,
+      backgroundColor: '#fff',
+      borderRadius: 4,
+      padding: [2, 5],
+    },
+  });
+  const marker = (y, color, filled) => ({
+    type: 'circle',
+    shape: { cx: x, cy: y, r: filled ? 5.5 : 6.5 },
+    style: { fill: filled ? color : '#fff', stroke: filled ? '#fff' : color, lineWidth: 2 },
+  });
+
+  if (primary === comparison) {
+    return {
+      type: 'group',
+      children: [
+        marker(fromY, first.color, false),
+        { ...marker(fromY, first.color, true), shape: { cx: x, cy: fromY, r: 4 } },
+        label(`${first.label}\n${second.label}`, first.color, fromY),
+      ],
+    };
+  }
+
+  const direction = Math.sign(toY - fromY);
+  const tail = fromY + direction * 6;
+  const tip = toY - direction * 8;
+  const line = { x1: x, y1: tail, x2: x, y2: tip };
+  const arrow = { points: [[x, tip], [x - 4, tip - direction * 7], [x + 4, tip - direction * 7]] };
+  return {
+    type: 'group',
+    children: [
+      { type: 'line', shape: line, style: { stroke: '#fff', lineWidth: 6 } },
+      { type: 'line', shape: line, style: { stroke: lineColor, lineWidth: 2.4 } },
+      { type: 'polygon', shape: arrow, style: { fill: lineColor } },
+      marker(fromY, first.color, true),
+      marker(toY, second.color, false),
+      label(first.label, first.color, fromY),
+      label(second.label, second.color, toY),
+    ],
+  };
+}
+
 function tooltip(node, metric, comparisonMetric) {
   const readings = [metric];
   if (comparisonMetric && comparisonMetric !== metric) readings.push(comparisonMetric);
@@ -162,79 +216,8 @@ function tooltip(node, metric, comparisonMetric) {
 
 export function createScatterView(container, onSelect) {
   const chart = window.echarts.init(container);
-  const { Circle, Group, Line, Text } = window.echarts.graphic;
-  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let points = [];
   let brushedIds = [];
-  let previousRender;
-  let rankTrail;
-  let trailTimeout;
-
-  function clearRankTrail() {
-    window.clearTimeout(trailTimeout);
-    if (!rankTrail) return;
-    rankTrail.traverse(element => element.stopAnimation());
-    chart.getZr().remove(rankTrail);
-    rankTrail = null;
-  }
-
-  function drawRankTrail(previousPoint, point, previousMetric, metric) {
-    const perceived = point.node.perceivedDecile;
-    const previousRank = previousPoint.node.actualDeciles[previousMetric];
-    const rank = point.node.actualDeciles[metric];
-    if (motionPreference.matches || previousRank === rank) return;
-
-    const axes = { xAxisIndex: 0, yAxisIndex: 0 };
-    const [x, previousY] = chart.convertToPixel(axes, [perceived, previousRank]);
-    const [, y] = chart.convertToPixel(axes, [perceived, rank]);
-    const [pointX, pointY] = chart.convertToPixel(axes, point.value);
-    const color = '#23676c';
-    const start = new Circle({
-      z: 1,
-      shape: { cx: x, cy: previousY, r: 3.5 },
-      style: { fill: '#fff', stroke: color, lineWidth: 1.5 },
-    });
-    const line = new Line({
-      z: 1,
-      shape: { x1: x, y1: previousY, x2: x, y2: previousY },
-      style: { stroke: color, lineWidth: 2, lineCap: 'round' },
-    });
-    const trail = new Group({ silent: true });
-    trail.add(line);
-    trail.add(start);
-    rankTrail = trail;
-    chart.getZr().add(trail);
-    line.animate('shape').when(360, { y2: y }).done(() => {
-      if (rankTrail !== trail) return;
-      if (x !== pointX || y !== pointY) {
-        // The solid trail measures the exact rank change. The dashed tip meets the offset marker.
-        trail.add(new Line({
-          z: 1,
-          shape: { x1: x, y1: y, x2: pointX, y2: pointY },
-          style: { stroke: color, lineWidth: 1.5, lineDash: [2.5, 2.5] },
-        }));
-      }
-      const placeLeft = x > container.clientWidth - 100;
-      trail.add(new Text({
-        z: 4,
-        style: {
-          x: x + (placeLeft ? -9 : 9),
-          y: (previousY + y) / 2,
-          text: `实际 ${formatGap(rank - previousRank)} 档`,
-          align: placeLeft ? 'right' : 'left',
-          verticalAlign: 'middle',
-          font: '600 11px sans-serif',
-          fill: '#194349',
-          backgroundColor: '#eff7f5',
-          padding: [3, 5],
-          borderRadius: 3,
-        },
-      }));
-      trailTimeout = window.setTimeout(clearRankTrail, 780);
-    }).start('cubicOut');
-  }
-
-  motionPreference.addEventListener('change', clearRankTrail);
 
   function clearBrush() {
     brushedIds = [];
@@ -250,6 +233,7 @@ export function createScatterView(container, onSelect) {
     if (!data?.node) return;
     clearBrush();
     onSelect([data.id]);
+    chart.dispatchAction({ type: 'hideTip' });
   });
   chart.on('brushselected', ({ batch }) => {
     const indices = batch[0]?.selected.find(series => series.seriesId === STUDENT_SERIES)?.dataIndex ?? [];
@@ -270,22 +254,32 @@ export function createScatterView(container, onSelect) {
 
   return {
     render(view) {
-      clearRankTrail();
       points = buildPoints(view);
       const lastPoint = points.at(-1);
       const selectedPoint = view.selectedIds.size === 1 && view.selectedIds.has(lastPoint?.id) ? lastPoint : null;
-      const previous = previousRender;
-      previousRender = { selectedPoint, metric: view.metric, classId: view.classId, communityId: view.communityId };
+      const comparison = rankComparison(selectedPoint, view);
+      const chartDescription = `${METRICS[view.metric]}与自评的散点图，共 ${points.length} 位有两项读数的学生。`;
+      if (comparison) {
+        // Align the focused point to the exact rank instead of its usual jittered position.
+        selectedPoint.value = comparison.ranks.slice(0, 2);
+        selectedPoint.label.show = false;
+      }
       chart.setOption({
         animation: false,
         aria: {
           enabled: true,
-          label: { description: `${METRICS[view.metric]}与自评的散点图，共 ${points.length} 位有两项读数的学生。` },
+          label: {
+            description: comparison
+              ? `${chartDescription}学生 ${selectedPoint.id}，自评 ${comparison.ranks[0]} 档，${comparison.readings.map(({ label }) => label).join('，')}。`
+              : chartDescription,
+          },
         },
         grid: { left: 44, right: 18, top: 33, bottom: 48 },
         tooltip: {
           trigger: 'item',
           confine: true,
+          className: 'chart-tooltip',
+          backgroundColor: 'rgba(255,255,255,.92)',
           borderColor: '#d6e3e1',
           padding: [8, 11],
           textStyle: { color: '#18333b', fontSize: 12, lineHeight: 20 },
@@ -335,24 +329,27 @@ export function createScatterView(container, onSelect) {
             data: [[{ coord: [0, 0] }, { coord: [11, 11] }]],
           },
         }, {
-          id: 'deviation-regions',
+          id: 'rank-regions',
           type: 'custom',
           coordinateSystem: 'cartesian2d',
-          renderItem: deviationRegions,
+          renderItem: rankRegions,
           data: [0],
           silent: true,
           tooltip: { show: false },
           z: 0,
+        }, {
+          id: 'rank-comparison',
+          type: 'custom',
+          coordinateSystem: 'cartesian2d',
+          renderItem: (params, api) => drawRankComparison(params, api, comparison),
+          data: comparison ? [comparison.ranks] : [],
+          silent: true,
+          tooltip: { show: false },
+          z: 5,
         }],
       });
-      if (selectedPoint && previous?.selectedPoint?.id === selectedPoint.id && previous.metric !== view.metric
-          && previous.classId === view.classId && previous.communityId === view.communityId) {
-        chart.dispatchAction({ type: 'hideTip' });
-        drawRankTrail(previous.selectedPoint, selectedPoint, previous.metric, view.metric);
-      }
     },
     resize() {
-      clearRankTrail();
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();
     },

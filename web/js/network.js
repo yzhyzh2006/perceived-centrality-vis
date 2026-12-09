@@ -1,5 +1,28 @@
 import { CATEGORY_COLORS, CATEGORY_LABELS, METRICS, escapeHtml, formatGap, gapCategory } from './presentation.js';
 
+const NEIGHBOR_EDGE = '#247d72';
+const CROSS_COMMUNITY_EDGE = '#c86425';
+const NODE_SCALE_RATIO = 0.6;
+const HULL_PADDING_DIRECTIONS = Array.from({ length: 12 }, (_, index) => {
+  const angle = index * Math.PI / 6;
+  return [Math.cos(angle), Math.sin(angle)];
+});
+
+function convexHull(points) {
+  const sorted = [...points].sort(([ax, ay], [bx, by]) => ax - bx || ay - by);
+  if (sorted.length < 3) return sorted;
+  const turn = ([ax, ay], [bx, by], [cx, cy]) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  function half(ordered) {
+    const chain = [];
+    for (const point of ordered) {
+      while (chain.length > 1 && turn(chain.at(-2), chain.at(-1), point) <= 0) chain.pop();
+      chain.push(point);
+    }
+    return chain.slice(0, -1);
+  }
+  return half(sorted).concat(half([...sorted].reverse()));
+}
+
 function networkLayout(nodes, edges) {
   const groupsById = new Map();
   for (const node of nodes) {
@@ -77,6 +100,10 @@ function networkLayout(nodes, edges) {
         y: group.y + radius * Math.sin(angle),
       });
     });
+    group.hull = convexHull(group.members.map(({ id }) => {
+      const { x, y } = positions.get(id);
+      return [x, y];
+    }));
   }
 
   const points = [...positions.values()];
@@ -184,7 +211,8 @@ function createEdgeDraw(container, chart) {
       const length = Math.hypot(from[0] - to[0], from[1] - to[1]);
       if (!Number.isFinite(length) || length < 12) return;
       const d = control ? `M ${from.join(' ')} Q ${control.join(' ')} ${to.join(' ')}` : `M ${from.join(' ')} L ${to.join(' ')}`;
-      (leavesStudent ? outgoing : incoming).push({ d, length });
+      const color = edge.getModel().get(['lineStyle', 'color']);
+      (leavesStudent ? outgoing : incoming).push({ d, length, color });
     });
 
     outgoing.sort((first, second) => second.length - first.length);
@@ -198,12 +226,12 @@ function createEdgeDraw(container, chart) {
       viewBox: `0 0 ${chart.getWidth()} ${chart.getHeight()}`,
     });
     Object.assign(overlay.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', zIndex: '1', pointerEvents: 'none' });
-    for (const { d } of edges) {
+    for (const { d, color } of edges) {
       const path = svgElement('path', {
         d,
         pathLength: 1,
         fill: 'none',
-        stroke: '#45bcb2',
+        stroke: color,
         'stroke-width': 3,
         'stroke-linecap': 'round',
         'stroke-dasharray': '1 1',
@@ -223,10 +251,18 @@ function createEdgeDraw(container, chart) {
 }
 
 export function createNetworkView(container, onSelect) {
-  const { graphic, init } = window.echarts;
+  const { color, graphic, init } = window.echarts;
   const chart = init(container);
   const chartRenderer = chart.getZr();
   const communityLayer = new graphic.Group({ silent: true });
+  const nodeFills = Object.fromEntries(Object.entries(CATEGORY_COLORS).map(([category, base]) => [
+    category,
+    new graphic.RadialGradient(0.32, 0.26, 0.78, [
+      { offset: 0, color: color.lerp(0.30, [base, '#fff']) },
+      { offset: 0.53, color: base },
+      { offset: 1, color: color.lerp(0.21, [base, '#162d40']) },
+    ]),
+  ]));
   const edgeDraw = createEdgeDraw(container, chart);
   let currentScope = null;
   let layout = null;
@@ -234,7 +270,7 @@ export function createNetworkView(container, onSelect) {
   let selectedIds = new Set();
   let focusedStudentId = null;
 
-  function drawCommunityOutlines() {
+  function drawCommunityHulls() {
     communityLayer.removeAll();
     if (!layout) {
       chartRenderer.remove(communityLayer);
@@ -242,22 +278,26 @@ export function createNetworkView(container, onSelect) {
     }
 
     const toPixel = (point) => chart.convertToPixel({ seriesId: 'class-network' }, point);
+    const zoom = chart.getModel().getSeriesByIndex(0).coordinateSystem.getZoom();
+    const padding = 12 * (1 + (zoom - 1) * NODE_SCALE_RATIO) + 4;
     for (const group of layout.groups) {
-      const [centerX, centerY] = toPixel([group.x, group.y]);
-      const [right, bottom] = toPixel([group.x + group.radius, group.y + group.radius]);
-      const [unitX] = toPixel([group.x + 1, group.y]);
-      const radius = Math.max(right - centerX, bottom - centerY) + Math.min(15, 16 * (unitX - centerX));
-      communityLayer.add(new graphic.Circle({
-        shape: { cx: centerX, cy: centerY, r: radius },
-        style: { fill: 'rgba(225, 242, 239, .55)', stroke: '#c2ddda', lineWidth: 1 },
-        silent: true,
+      // The outer ring leaves room for the node markers, including one- and two-node communities.
+      const points = convexHull(group.hull.map(toPixel).flatMap(([x, y]) =>
+        HULL_PADDING_DIRECTIONS.map(([dx, dy]) => [x + dx * padding, y + dy * padding])
+      ));
+      const xs = points.map(([x]) => x);
+      const minY = Math.min(...points.map(([, y]) => y));
+      communityLayer.add(new graphic.Polygon({
+        name: group.id,
+        shape: { points },
+        style: { fill: 'rgba(29, 185, 195, .08)', stroke: '#92bfc2', lineWidth: 1.5, lineJoin: 'round' },
       }));
       communityLayer.add(new graphic.Text({
         z: 1,
         style: {
           text: `社区 ${group.id.split(':').at(-1)}`,
-          x: centerX,
-          y: centerY - radius - 1,
+          x: (Math.min(...xs) + Math.max(...xs)) / 2,
+          y: minY - 2,
           align: 'center',
           verticalAlign: 'bottom',
           font: '600 10px sans-serif',
@@ -275,9 +315,25 @@ export function createNetworkView(container, onSelect) {
   chart.on('click', { seriesType: 'graph', dataType: 'node' }, ({ data }) => {
     onSelect(selectedIds.size === 1 && selectedIds.has(data.id) ? [] : [data.id]);
   });
-  chart.on('graphRoam', () => {
+  chart.on('graphRoam', ({ zoom }) => {
     edgeDraw.stop();
-    drawCommunityOutlines();
+    if (zoom != null) {
+      const series = chart.getModel().getSeriesByIndex(0);
+      const coordinates = series.coordinateSystem;
+      const { min, max } = series.get('scaleLimit');
+      const currentZoom = coordinates.getZoom();
+      if (currentZoom <= min || currentZoom >= max) {
+        // ECharts can compute the center with the requested zoom while the graph
+        // on screen already uses the clamped zoom. Recover the center from that graph.
+        const { group } = chart.getViewOfSeriesModel(series);
+        group.getComputedTransform();
+        const viewportCenter = coordinates.dataToPoint(coordinates.getDefaultCenter(), true);
+        const center = group.transformCoordToLocal(...viewportCenter);
+        coordinates.setCenter(center, chart);
+        series.setCenter(center);
+      }
+    }
+    drawCommunityHulls();
   });
   chartRenderer.on('click', (event) => {
     if (!event.target) onSelect([]);
@@ -310,7 +366,7 @@ export function createNetworkView(container, onSelect) {
         },
         aria: { enabled: true, label: { description: message } },
       }, { notMerge: true });
-      drawCommunityOutlines();
+      drawCommunityHulls();
       return;
     }
 
@@ -322,30 +378,40 @@ export function createNetworkView(container, onSelect) {
     const edges = view.edges.filter(({ source, target }) => activeStudentIds.has(source) && activeStudentIds.has(target));
     if (isNewScope) layout = networkLayout(nodes, edges);
 
-    const focusOnOneStudent = selectedIds.size === 1;
     const neighbors = new Set();
+    const crossCommunityNeighbors = new Set();
     const directions = new Set(edges.map(({ source, target }) => `${source}/${target}`));
     const links = edges.map(({ source, target }) => {
       const sourceSelected = selectedIds.has(source);
       const targetSelected = selectedIds.has(target);
-      const isIncident = focusOnOneStudent && (sourceSelected || targetSelected);
-      if (isIncident) neighbors.add(sourceSelected ? target : source);
-      const isHighlighted = isIncident || (sourceSelected && targetSelected);
+      const isIncident = nextFocus !== null && (sourceSelected || targetSelected);
       const isCrossCommunity = layout.studentsById.get(source).communityId !== layout.studentsById.get(target).communityId;
+      const isFocusedCrossEdge = isIncident && isCrossCommunity;
+      if (isIncident) {
+        const neighbor = sourceSelected ? target : source;
+        neighbors.add(neighbor);
+        if (isFocusedCrossEdge) crossCommunityNeighbors.add(neighbor);
+      }
+      const emphasisLevel = isFocusedCrossEdge ? 2 : Number(isIncident || (sourceSelected && targetSelected));
+      const isReciprocal = directions.has(`${target}/${source}`);
       return {
         source,
         target,
-        isHighlighted,
-        symbolSize: [0, isHighlighted ? 9 : 6],
+        emphasisLevel,
+        symbolSize: [0, emphasisLevel ? 9 : 6],
         lineStyle: {
-          color: isHighlighted ? '#247d72' : (isCrossCommunity ? '#436c76' : '#75949f'),
-          opacity: isHighlighted ? 0.94 : (hasSelection ? 0.15 : (isCrossCommunity ? 0.50 : 0.58)),
-          width: isHighlighted ? 2.2 : 1.05,
-          curveness: directions.has(`${target}/${source}`) ? 0.13 : 0,
+          color: isCrossCommunity ? CROSS_COMMUNITY_EDGE : NEIGHBOR_EDGE,
+          opacity: emphasisLevel ? 0.96 : (hasSelection ? 0.08 : 0.24),
+          width: [1.05, 2.15, 3.2][emphasisLevel],
+          curveness: isFocusedCrossEdge ? 0.22 : (isReciprocal ? 0.13 : 0),
         },
       };
     });
-    links.sort((first, second) => Number(first.isHighlighted) - Number(second.isHighlighted));
+    links.sort((first, second) => first.emphasisLevel - second.emphasisLevel);
+
+    const focusDescription = nextFocus
+      ? `。聚焦学生 ${nextFocus}，当前范围内 ${neighbors.size} 位直接邻居，其中 ${crossCommunityNeighbors.size} 位来自其他社区`
+      : '';
 
     chart.setOption({
       animation: false,
@@ -356,8 +422,11 @@ export function createNetworkView(container, onSelect) {
         top: 8,
         textStyle: { color: '#162d40', fontSize: 13, fontWeight: 600 },
       },
-      tooltip: { trigger: 'item', confine: true, formatter: tooltipFor(view.metric, view.comparisonMetric) },
-      aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系` } },
+      tooltip: {
+        trigger: 'item', confine: true, className: 'chart-tooltip',
+        backgroundColor: 'rgba(255,255,255,.92)', formatter: tooltipFor(view.metric, view.comparisonMetric),
+      },
+      aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系${focusDescription}` } },
       series: [{
         id: 'class-network',
         type: 'graph',
@@ -365,9 +434,11 @@ export function createNetworkView(container, onSelect) {
         ...graphBounds(chart, layout, autoClass),
         roam: true,
         scaleLimit: { min: 0.7, max: 4 },
+        nodeScaleRatio: NODE_SCALE_RATIO,
         data: nodes.map((node) => {
           const isSelected = selectedIds.has(node.id);
           const isNeighbor = neighbors.has(node.id);
+          const neighborColor = crossCommunityNeighbors.has(node.id) ? CROSS_COMMUNITY_EDGE : NEIGHBOR_EDGE;
           const gap = node.gaps[view.metric];
           const faded = hasSelection && !isSelected && !isNeighbor;
           const baseSize = nodes.length > 65 ? 8 : 10;
@@ -378,20 +449,22 @@ export function createNetworkView(container, onSelect) {
             ...layout.positions.get(node.id),
             symbolSize: baseSize + Math.min(9, Math.sqrt(node.indegree) * 1.95) + (isSelected ? 4 : 0),
             itemStyle: {
-              color: CATEGORY_COLORS[gapCategory(gap)],
-              opacity: faded ? 0.27 : 1,
-              borderColor: isSelected ? '#162d40' : (isNeighbor ? '#247d72' : '#fff'),
-              borderWidth: isSelected ? 2.5 : (isNeighbor ? 2 : 1),
+              color: nodeFills[gapCategory(gap)],
+              opacity: faded ? 0.22 : 1,
+              borderColor: isSelected ? '#162d40' : (isNeighbor ? neighborColor : '#fff'),
+              borderWidth: isSelected ? 3 : (isNeighbor ? 2 : 1),
+              shadowBlur: isSelected ? 8 : (faded ? 0 : 4),
+              shadowColor: 'rgba(35, 87, 137, 0.33)',
             },
             label: { ...labelStyle, show: isSelected && selectedIds.size <= 4 },
           };
         }),
         links,
         edgeSymbol: ['none', 'arrow'],
-        emphasis: { label: { ...labelStyle, show: true }, itemStyle: { opacity: 1 } },
+        emphasis: { label: { ...labelStyle, show: true }, itemStyle: { opacity: 1 }, lineStyle: { opacity: 0.7 } },
       }],
     }, { notMerge: isNewScope });
-    drawCommunityOutlines();
+    drawCommunityHulls();
     if (isNewFocus && activeStudentIds.has(nextFocus)) edgeDraw.play(nextFocus);
   }
 
@@ -403,7 +476,7 @@ export function createNetworkView(container, onSelect) {
       chart.resize();
       if (layout) {
         chart.setOption({ series: [{ id: 'class-network', ...graphBounds(chart, layout, autoClass) }] });
-        drawCommunityOutlines();
+        drawCommunityHulls();
       }
     },
   };

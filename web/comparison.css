@@ -1,6 +1,6 @@
 /* web/comparison.css */
 #comparison-view {
-  padding: 16px 20px;
+  padding: 20px;
 }
 
 .comparison-header {
@@ -14,7 +14,7 @@
 
 .comparison-title-group h2 {
   font-size: 1.13rem;
-  font-weight: 650;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -29,8 +29,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   background: #f3f6f7;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 3px;
 }
 
@@ -51,7 +50,7 @@
 
 .comparison-tabs button.active {
   background: #fff;
-  color: var(--accent);
+  color: var(--accent-ink);
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
