@@ -264,11 +264,43 @@ export function createNetworkView(container, onSelect) {
     ]),
   ]));
   const edgeDraw = createEdgeDraw(container, chart);
+  const classPicker = container.parentElement?.querySelector('.network-class-picker');
+  const classPickerInput = classPicker?.querySelector('select');
+  let currentView;
+  let previewClass = null;
+  let listedClasses = '';
   let currentScope = null;
   let layout = null;
   let autoClass = false;
   let selectedIds = new Set();
   let focusedStudentId = null;
+
+  classPickerInput?.addEventListener('change', () => {
+    previewClass = classPickerInput.value;
+    render(currentView);
+  });
+
+  function syncClassPicker(countsByClass) {
+    const showPicker = countsByClass.size > 1;
+    if (classPicker) classPicker.hidden = !showPicker;
+    if (!showPicker) {
+      previewClass = null;
+      return;
+    }
+
+    const classes = [...countsByClass].sort(([firstId, firstCount], [secondId, secondCount]) =>
+      secondCount - firstCount || firstId.localeCompare(secondId, 'zh-CN', { numeric: true })
+    );
+    if (!countsByClass.has(previewClass)) previewClass = classes[0][0];
+    if (!classPickerInput) return;
+
+    const signature = JSON.stringify(classes);
+    if (signature !== listedClasses) {
+      classPickerInput.replaceChildren(...classes.map(([id, count]) => new Option(`班级 ${id} · 已选 ${count} 人`, id)));
+      listedClasses = signature;
+    }
+    classPickerInput.value = previewClass;
+  }
 
   function drawCommunityHulls() {
     communityLayer.removeAll();
@@ -341,15 +373,22 @@ export function createNetworkView(container, onSelect) {
 
   function render(view) {
     edgeDraw.stop();
+    currentView = view;
     selectedIds = view.selectedIds;
     const nextFocus = selectedIds.size === 1 ? selectedIds.values().next().value : null;
     const isNewFocus = nextFocus !== null && nextFocus !== focusedStudentId;
     focusedStudentId = nextFocus;
     const explicitClass = view.classId;
-    const selectedClasses = new Set(view.nodes.filter((node) => selectedIds.has(node.id)).map((node) => node.classId));
-    const visibleClass = explicitClass ?? (selectedClasses.size === 1 ? selectedClasses.values().next().value : null);
+    const countsByClass = new Map();
+    if (explicitClass == null && selectedIds.size > 0) {
+      for (const { id, classId } of view.nodes) {
+        if (selectedIds.has(id)) countsByClass.set(classId, (countsByClass.get(classId) ?? 0) + 1);
+      }
+    }
+    syncClassPicker(countsByClass);
+    const visibleClass = explicitClass ?? previewClass ?? countsByClass.keys().next().value ?? null;
     const nodes = view.nodes.filter((node) => node.classId === visibleClass);
-    autoClass = explicitClass == null;
+    autoClass = explicitClass == null && previewClass === null;
 
     if (!nodes.length) {
       currentScope = null;
@@ -412,6 +451,7 @@ export function createNetworkView(container, onSelect) {
     const focusDescription = nextFocus
       ? `。聚焦学生 ${nextFocus}，当前范围内 ${neighbors.size} 位直接邻居，其中 ${crossCommunityNeighbors.size} 位来自其他社区`
       : '';
+    const selectionDescription = previewClass === null ? '' : `。其中 ${countsByClass.get(previewClass)} 位学生已选中`;
 
     chart.setOption({
       animation: false,
@@ -426,7 +466,7 @@ export function createNetworkView(container, onSelect) {
         trigger: 'item', confine: true, className: 'chart-tooltip',
         backgroundColor: 'rgba(255,255,255,.92)', formatter: tooltipFor(view.metric, view.comparisonMetric),
       },
-      aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系${focusDescription}` } },
+      aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系${focusDescription}${selectionDescription}` } },
       series: [{
         id: 'class-network',
         type: 'graph',
