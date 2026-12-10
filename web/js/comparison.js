@@ -383,7 +383,7 @@ function renderLogic(view) {
         },
       },
       aria: { enabled: true, label: { description: hint.textContent } },
-      grid: { left: '17%', right: '12%', top: 38, bottom: 67 },
+      grid: { left: '17%', right: '12%', top: 40, bottom: 67 },
       xAxis: { 
         type: 'category', 
         data: catLabels, 
