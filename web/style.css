@@ -165,6 +165,12 @@ button:disabled, select:disabled, input:disabled { cursor: default; }
 .chart { position: relative; width: calc(100% - 18px); height: 355px; flex: none; margin-inline: auto; overflow: hidden; }
 .chart-footnote { margin-top: auto; border-top: 1px solid #e5ecee; padding: 9px 16px; background: #f8fafb; }
 .chart-tooltip { backdrop-filter: blur(8px); }
+.network-class-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font-size: .79rem; }
+.network-class-picker label { color: var(--muted); font-weight: 600; }
+.network-class-picker select {
+  width: auto; max-width: 100%; min-height: 34px; padding: 4px 8px;
+  border: 1px solid #bdcdd2; border-radius: 6px; color: var(--ink); background: #fff;
+}
 .network-footnote, .network-edge-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .network-edge-key { gap: 4px 8px; }
 .edge-swatch { display: inline-flex; align-items: center; gap: 4px; }

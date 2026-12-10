@@ -1,9 +1,10 @@
-import { escapeHtml, gapCategory, CATEGORY_LABELS, METRICS } from "./presentation.js";
+import { escapeHtml, gapCategory, groupCrossCommunityReversals, CATEGORY_LABELS, METRICS } from "./presentation.js";
 
 const percentFormat = new Intl.NumberFormat("zh-CN", {
   style: "percent", maximumFractionDigits: 1,
 });
 const tooltipAppearance = {
+  confine: true,
   className: 'chart-tooltip',
   backgroundColor: 'rgba(255,255,255,.92)',
   textStyle: { color: '#16324f' },
@@ -52,6 +53,12 @@ export function createComparisonView(container, callbacks) {
         <button id="btn-mode-cross-community">跨社区联系</button>
       </div>
     </div>
+    <label class="cross-grouping" hidden>分组方式
+      <select id="cross-grouping">
+        <option value="presence">有无跨社区邻居</option>
+        <option value="share">跨社区邻居占比</option>
+      </select>
+    </label>
     <div id="echarts-container"></div>
   `;
 
@@ -69,13 +76,25 @@ export function createComparisonView(container, callbacks) {
   const heading = container.querySelector(".comparison-title-group h2");
   const hint = container.querySelector("#panel-hint");
   const chartDom = container.querySelector("#echarts-container");
+  const grouping = container.querySelector("#cross-grouping");
+
+  function refreshGroupingOrMode() {
+    activeCellKey = null;
+    if (lastView?.selectionSource === "comparison" && callbacks.onClearSelection) {
+      callbacks.onClearSelection();
+    } else if (lastView) {
+      renderLogic(lastView);
+    }
+  }
+  grouping.addEventListener("change", refreshGroupingOrMode);
 
   Object.entries(tabs).forEach(([mode, btn]) => {
     btn.onclick = () => {
+      if (currentMode === mode) return;
       currentMode = mode;
       Object.values(tabs).forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      if (lastView) renderLogic(lastView);
+      refreshGroupingOrMode();
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         chartDom.getAnimations().forEach(animation => animation.cancel());
         chartDom.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
@@ -87,6 +106,7 @@ function renderLogic(view) {
   lastView = view;
   const { metric, comparisonMetric, classId, communityId } = view;
   heading.textContent = currentMode === "matrix" ? "指标反转总览" : "班级偏差对比";
+  grouping.parentElement.hidden = currentMode !== "crossCommunity" || !classId;
 
   let chartNodes;
   if (currentMode === "class") {
@@ -110,44 +130,13 @@ function renderLogic(view) {
 
   if (!chartInstance) {
     chartInstance = echarts.init(chartDom);
+    chartInstance.getZr().on("click", onGridClick);
+    chartInstance.on("click", "xAxis", ({ targetType, value }) => {
+      if (currentMode !== "crossCommunity" || targetType !== "axisLabel") return;
+      const group = chartInstance.getOption().series[0]?.data.find(item => item.name === value);
+      if (group) callbacks.onStudentsSelect(group.studentIds);
+    });
   }
-
-  chartInstance.getZr().off('click');
-  chartInstance.getZr().on('click', (e) => {
-    const pointInPixel = [e.offsetX, e.offsetY];
-    if (!chartInstance.containPixel('grid', pointInPixel)) return;
-    const res = chartInstance.convertFromPixel({ seriesIndex: 0 }, pointInPixel);
-    if (!res) return;
-
-    if (currentMode === "class" || currentMode === "community") {
-      const xIndex = res[0];
-      const option = chartInstance.getOption();
-      const xAxisData = option.xAxis[0].data;
-      if (xAxisData && xAxisData[xIndex]) {
-        const name = xAxisData[xIndex];
-        if (currentMode === "class") {
-          callbacks.onClassSelect(name.replace("班级 ", ""));
-        } else if (currentMode === "community" && lastView) {
-          // 点击社区柱子，通知上层更新state.communityId，驱动矩阵/散点/网络图过滤
-          callbacks.onCommunitySelect(`${lastView.classId}:${name.replace("社区 ", "")}`);
-        }
-      }
-    } else if (currentMode === "matrix") {
-      const col = Math.round(res[0]);
-      const row = Math.round(res[1]);
-      const cell = chartInstance.getOption().series[0]?.data.find(({ value }) => value[0] === col && value[1] === row);
-      if (cell) {
-        activeCellKey = `${row}-${col}`;
-        callbacks.onStudentsSelect(cell.studentIds);
-      }
-    } else if (currentMode === "crossCommunity") {
-      const group = chartInstance.getOption().series[0].data[res[0]];
-      if (group?.studentIds.length) {
-        activeCellKey = null;
-        callbacks.onStudentsSelect(group.studentIds);
-      }
-    }
-  });
 
   if (currentMode === "class") {
     hint.textContent = `点击柱子可下钻到对应班级，并联动上方图表。当前范围：${scopeText}`;
@@ -181,6 +170,30 @@ function renderLogic(view) {
     drawCrossCommunityChart(view, scopeText);
   }
 }
+
+  function onGridClick(event) {
+    const option = chartInstance.getOption();
+    const series = option?.series?.[0];
+    const point = [event.offsetX, event.offsetY];
+    if (!series || !chartInstance.containPixel("grid", point)) return;
+    const [col, row] = chartInstance.convertFromPixel({ seriesIndex: 0 }, point);
+    if (currentMode === "matrix") {
+      const cell = series.data.find(({ value }) => value[0] === col && value[1] === row);
+      if (cell) {
+        activeCellKey = `${row}-${col}`;
+        callbacks.onStudentsSelect(cell.studentIds);
+      }
+    } else if (currentMode === "crossCommunity") {
+      const group = series.data[col];
+      if (group) callbacks.onStudentsSelect(group.studentIds);
+    } else {
+      const name = option.xAxis[0].data[col];
+      if (name && currentMode === "class") callbacks.onClassSelect(name.replace("班级 ", ""));
+      if (name && currentMode === "community") {
+        callbacks.onCommunitySelect(`${lastView.classId}:${name.replace("社区 ", "")}`);
+      }
+    }
+  }
 
   // 画柱状图（班级/社区通用）
   function drawBarChart(nodes, groupKey, metric, labelPrefix, isCommunity = false, activeId = null) {
@@ -303,33 +316,47 @@ function renderLogic(view) {
   function drawCrossCommunityChart(view, scopeText) {
     chartInstance.clear();
     if (!view.classId) {
-      hint.textContent = "在上方选择一个班级后，比较两组学生的反转率。";
+      hint.textContent = "选择一个班级后，可按跨社区邻居分组比较反转率。";
       chartInstance.setOption({
         title: { text: "请先选择一个班级", left: "center", top: "center", textStyle: { color: "#889" } },
       });
       return;
     }
 
-    const groups = view.crossCommunityGroups;
+    const groups = grouping.value === "share"
+      ? groupCrossCommunityReversals(view, "share")
+      : view.crossCommunityGroups;
     const data = groups.map(group => ({
       ...group,
-      value: group.total ? group.studentIds.length / group.total : 0,
+      value: group.total ? group.studentIds.length / group.total : null,
     }));
     const formatGroup = group => group.total
       ? `${group.studentIds.length}/${group.total} 人（${percentFormat.format(group.value)}）`
       : "无有效样本";
-    hint.textContent = `当前范围：${scopeText}。${METRICS[view.metric]}对照${METRICS[view.comparisonMetric]}，阈值 ${view.threshold} 档。分母为两项评分均有效且有邻居的学生。点击柱子高亮该组反转者。`;
+    const shareNote = grouping.value === "share" ? "占比按班内全部不同邻居计算，50% 归入中间组。" : "";
+    hint.textContent = `${scopeText} · ${METRICS[view.metric]}对照${METRICS[view.comparisonMetric]} · 阈值 ${view.threshold} 档。${shareNote}分母为两项偏差均有效且有邻居的学生。点选组名或对应图列可高亮该组反转者。`;
     chartInstance.setOption({
       animation: false,
       grid: { left: "8%", right: "10%", bottom: "8%", top: "16%", containLabel: true },
-      xAxis: { type: "category", data: groups.map(group => group.name) },
+      xAxis: {
+        type: "category",
+        data: groups.map(group => group.name),
+        triggerEvent: true,
+        axisLabel: {
+          interval: 0,
+          formatter(name, index) {
+            const group = groups[index];
+            return name + "\n" + (group.total ? `${group.studentIds.length}/${group.total} 人` : "无有效样本");
+          },
+        },
+      },
       yAxis: percentageAxis("反转率"),
       tooltip: { ...tooltipAppearance, formatter: ({ data: group }) => `${group.name}<br>${formatGroup(group)}` },
       series: [{
         type: "bar",
         barMaxWidth: 64,
         itemStyle: { color: "#126c64" },
-        label: { show: true, position: "top", formatter: ({ data: group }) => formatGroup(group) },
+        label: { show: true, position: "top", formatter: ({ data: group }) => group.total ? percentFormat.format(group.value) : "" },
         data,
       }],
     });
@@ -439,7 +466,11 @@ function renderLogic(view) {
     chartInstance.setOption(option);
   }
 
-  const observer = new ResizeObserver(() => { if(chartInstance) chartInstance.resize(); });
+  const observer = new ResizeObserver(() => {
+    if (!chartInstance) return;
+    chartInstance.dispatchAction({ type: "hideTip" });
+    chartInstance.resize();
+  });
   observer.observe(container);
 
   return {

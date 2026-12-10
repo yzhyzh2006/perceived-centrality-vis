@@ -217,6 +217,11 @@ function startDashboard(dataset) {
     state.selectionSource = null;
   }
 
+  function clearSelectionAndRender() {
+    clearSelection();
+    render();
+  }
+
   function updateScope() {
     classFilter.value = state.classId ?? "";
     communityFilter.replaceChildren(new Option("全部社区", ""));
@@ -326,6 +331,7 @@ function startDashboard(dataset) {
         onClassSelect: selectClass,
         onCommunitySelect: selectCommunity,
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
+        onClearSelection: clearSelectionAndRender,
       });
       render();
     } catch (error) {
@@ -350,10 +356,7 @@ function startDashboard(dataset) {
     }
     setSelection([id], "search");
   });
-  clearButton.addEventListener("click", () => {
-    clearSelection();
-    render();
-  });
+  clearButton.addEventListener("click", clearSelectionAndRender);
   exampleButton.addEventListener("click", () => {
     const cases = scopedNodes.filter((node) => reversalIds.has(node.id));
     if (!cases.length) return;

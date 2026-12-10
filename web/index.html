@@ -132,6 +132,10 @@
           <header class="chart-heading">
             <h2 id="network-title">班级关系网</h2>
             <p>节点大小表示入度，箭头表示关系方向。</p>
+            <div class="network-class-picker" hidden>
+              <label for="network-class-view">仅切换关系图班级</label>
+              <select id="network-class-view" aria-controls="network-view"></select>
+            </div>
           </header>
           <div id="network-view" class="chart" role="group" aria-labelledby="network-title"></div>
           <p class="chart-footnote network-footnote">
@@ -149,7 +153,7 @@
       </section>
     </div>
 
-    <section id="comparison-view" class="panel comparison-panel" aria-label="班级偏差对比", data-module="./comparison.js">
+    <section id="comparison-view" class="panel comparison-panel" aria-label="班级偏差对比" data-module="./comparison.js">
       <div id="comparison-status">
         <h2>班级偏差对比</h2>
         <p>班级、社区对比和指标转移矩阵将在对比面板接入后显示。</p>
