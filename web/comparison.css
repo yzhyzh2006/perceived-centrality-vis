@@ -54,8 +54,25 @@
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
+#comparison-view .cross-grouping:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+#comparison-view .cross-grouping select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fff;
+}
+
 /* 让图表占满剩余空间 */
 #echarts-container {
   width: 100%;
+  overflow: hidden;
   height: 355px; /* 和成员2的 chart 高度一致 */
 }

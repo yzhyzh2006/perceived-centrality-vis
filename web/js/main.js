@@ -1,6 +1,7 @@
 import { createNetworkView } from "./network.js";
 import { CATEGORY_LABELS, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
 import { createScatterView } from "./scatter.js";
+import { showGroupDetails } from "./groupDetails.js";
 
 const byId = (id) => document.getElementById(id);
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -95,12 +96,18 @@ function renderOverview(view) {
 }
 
 function showStudentDetails(container, view) {
+  const multiple = view.selectedIds.size > 1;
+  byId("selection-title").textContent = multiple ? "群体分析" : "学生详情";
   if (view.selectedIds.size !== 1) {
     delete container.dataset.reading;
+    if (multiple) {
+      showGroupDetails(container, view, percentFormat);
+      return;
+    }
     const message = document.createElement("p");
     message.textContent = view.selectionSource === null
-      ? "点选散点或关系网中的一名学生，可查看两项指标和反转状态。"
-      : `已选中 ${view.selectedIds.size} 名学生。`;
+      ? "点选一人查看详情，点击图表右上角的「框选」后拖动，可比较选中群体和其余学生。"
+      : "已选中 0 名学生。";
     container.replaceChildren(message);
     return;
   }
@@ -217,6 +224,11 @@ function startDashboard(dataset) {
     state.selectionSource = null;
   }
 
+  function clearSelectionAndRender() {
+    clearSelection();
+    render();
+  }
+
   function updateScope() {
     classFilter.value = state.classId ?? "";
     communityFilter.replaceChildren(new Option("全部社区", ""));
@@ -326,6 +338,7 @@ function startDashboard(dataset) {
         onClassSelect: selectClass,
         onCommunitySelect: selectCommunity,
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
+        onClearSelection: clearSelectionAndRender,
       });
       render();
     } catch (error) {
@@ -350,10 +363,7 @@ function startDashboard(dataset) {
     }
     setSelection([id], "search");
   });
-  clearButton.addEventListener("click", () => {
-    clearSelection();
-    render();
-  });
+  clearButton.addEventListener("click", clearSelectionAndRender);
   exampleButton.addEventListener("click", () => {
     const cases = scopedNodes.filter((node) => reversalIds.has(node.id));
     if (!cases.length) return;

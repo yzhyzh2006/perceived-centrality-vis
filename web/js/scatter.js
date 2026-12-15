@@ -1,3 +1,4 @@
+import { createRectangleBrush } from './rectangleBrush.js';
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
@@ -217,44 +218,23 @@ function tooltip(node, metric, comparisonMetric) {
 export function createScatterView(container, onSelect) {
   const chart = window.echarts.init(container);
   let points = [];
-  let brushedIds = [];
-
-  function clearBrush() {
-    brushedIds = [];
-    chart.dispatchAction({ type: 'brush', areas: [] }, { silent: true });
-    chart.dispatchAction({
-      type: 'takeGlobalCursor',
-      key: 'brush',
-      brushOption: { brushType: false },
-    }, { silent: true });
-  }
+  const brush = createRectangleBrush(chart, document.getElementById('scatter-brush'), () =>
+    points.map(({ id, value }) => {
+      // Use the displayed (jittered) point, not the raw decile pair.
+      const [x, y] = chart.convertToPixel({ seriesId: STUDENT_SERIES }, value);
+      return { id, x, y };
+    }), onSelect);
 
   chart.on('click', { seriesId: STUDENT_SERIES }, ({ data }) => {
     if (!data?.node) return;
-    clearBrush();
     onSelect([data.id]);
     chart.dispatchAction({ type: 'hideTip' });
-  });
-  chart.on('brushselected', ({ batch }) => {
-    const indices = batch[0]?.selected.find(series => series.seriesId === STUDENT_SERIES)?.dataIndex ?? [];
-    brushedIds = indices.map(index => points[index]?.id).filter(id => id !== undefined);
-  });
-  chart.on('brushend', ({ areas }) => {
-    if (!areas.length) return;
-    const ids = brushedIds;
-    clearBrush();
-    onSelect(ids);
-  });
-  chart.on('brush', ({ command }) => {
-    if (command === 'clear') {
-      clearBrush();
-      onSelect([]);
-    }
   });
 
   return {
     render(view) {
       points = buildPoints(view);
+      brush.refresh(points.length ? '' : '当前范围没有可框选的散点');
       const lastPoint = points.at(-1);
       const selectedPoint = view.selectedIds.size === 1 && view.selectedIds.has(lastPoint?.id) ? lastPoint : null;
       const comparison = rankComparison(selectedPoint, view);
@@ -284,21 +264,6 @@ export function createScatterView(container, onSelect) {
           padding: [8, 11],
           textStyle: { color: '#18333b', fontSize: 12, lineHeight: 20 },
           formatter: ({ data }) => data?.node ? tooltip(data.node, view.metric, view.comparisonMetric) : '',
-        },
-        toolbox: {
-          top: 0,
-          right: 14,
-          itemSize: 15,
-          itemGap: 12,
-          iconStyle: { borderColor: AXIS_COLOR },
-          feature: { brush: { type: ['rect', 'clear'], title: { rect: '矩形框选', clear: '清除选中' } } },
-        },
-        brush: {
-          xAxisIndex: 0,
-          seriesIndex: 0,
-          transformable: false,
-          outOfBrush: { opacity: 0.25 },
-          brushStyle: { color: 'rgba(40, 99, 119, 0.14)', borderColor: '#286377', borderWidth: 1 },
         },
         xAxis: rankAxis('自评（班内十分位）', 'middle', 28),
         yAxis: rankAxis('实际中心性（班内十分位）', 'end', 12),
@@ -350,6 +315,7 @@ export function createScatterView(container, onSelect) {
       });
     },
     resize() {
+      brush.cancel();
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();
     },

@@ -30,16 +30,17 @@ export function formatGap(gap) {
   return gap > 0 ? `+${gap}` : String(gap);
 }
 
-export function groupCrossCommunityReversals({ nodes, metric, comparisonMetric, reversal }) {
-  const groups = [
-    { name: "无跨社区邻居", total: 0, studentIds: [] },
-    { name: "有跨社区邻居", total: 0, studentIds: [] },
-  ];
+export function groupCrossCommunityReversals({ nodes, metric, comparisonMetric, reversal }, grouping = "presence") {
+  const byShare = grouping === "share";
+  const names = byShare ? ["0%", "(0%, 50%]", "(50%, 100%]"] : ["无跨社区邻居", "有跨社区邻居"];
+  const groups = names.map(name => ({ name, total: 0, studentIds: [] }));
   for (const node of nodes) {
     const ratio = node.crossCommunityNeighborRatio;
-    if (!Number.isFinite(ratio) || !Number.isFinite(node.gaps[metric]) ||
+    if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1 || !Number.isFinite(node.gaps[metric]) ||
         !Number.isFinite(node.gaps[comparisonMetric])) continue;
-    const group = groups[ratio > 0 ? 1 : 0];
+    let index = ratio === 0 ? 0 : 1;
+    if (byShare && ratio > 0.5) index = 2;
+    const group = groups[index];
     group.total++;
     if (reversal.ids.has(node.id)) group.studentIds.push(node.id);
   }
