@@ -30,6 +30,40 @@ export function formatGap(gap) {
   return gap > 0 ? `+${gap}` : String(gap);
 }
 
+export function countReversals(nodes, { metric, comparisonMetric, threshold }) {
+  const ids = new Set();
+  let eligibleCount = 0;
+  for (const node of nodes) {
+    const primary = node.gaps[metric];
+    const comparison = node.gaps[comparisonMetric];
+    if (!Number.isFinite(primary) || !Number.isFinite(comparison)) continue;
+    eligibleCount++;
+    if ((primary >= threshold && comparison <= -threshold) ||
+        (primary <= -threshold && comparison >= threshold)) {
+      ids.add(node.id);
+    }
+  }
+  return { eligibleCount, count: ids.size, ids };
+}
+
+// The matrix and flow diagram share the same row/column order and membership.
+export function transitionCells(nodes, metric, comparisonMetric, threshold) {
+  const cells = Array.from({ length: 9 }, (_, index) => ({
+    value: [index % 3, Math.floor(index / 3), 0],
+    studentIds: [],
+  }));
+  const category = gap => gap >= threshold ? 0 : gap <= -threshold ? 2 : 1;
+  for (const node of nodes) {
+    const first = node.gaps[metric];
+    const second = node.gaps[comparisonMetric];
+    if (!Number.isFinite(first) || !Number.isFinite(second)) continue;
+    const cell = cells[category(first) * 3 + category(second)];
+    cell.studentIds.push(node.id);
+    cell.value[2]++;
+  }
+  return cells;
+}
+
 export function groupCrossCommunityReversals({ nodes, metric, comparisonMetric, reversal }, grouping = "presence") {
   const byShare = grouping === "share";
   const names = byShare ? ["0%", "(0%, 50%]", "(50%, 100%]"] : ["无跨社区邻居", "有跨社区邻居"];

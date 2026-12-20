@@ -1,5 +1,6 @@
 import { createNetworkView } from "./network.js";
-import { CATEGORY_LABELS, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
+import { CATEGORY_LABELS, countReversals, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
+import { createStory } from "./story.js";
 import { createScatterView } from "./scatter.js";
 import { showGroupDetails } from "./groupDetails.js";
 
@@ -15,23 +16,6 @@ async function loadData() {
     throw new Error("数据缺少班级、学生或关系字段");
   }
   return dataset;
-}
-
-function countReversals(nodes, { metric, comparisonMetric, threshold }) {
-  const ids = new Set();
-  let eligibleCount = 0;
-  for (const node of nodes) {
-    const primary = node.gaps[metric];
-    const comparison = node.gaps[comparisonMetric];
-    if (!Number.isFinite(primary) || !Number.isFinite(comparison)) continue;
-
-    eligibleCount += 1;
-    if ((primary >= threshold && comparison <= -threshold) ||
-        (primary <= -threshold && comparison >= threshold)) {
-      ids.add(node.id);
-    }
-  }
-  return { eligibleCount, count: ids.size, ids };
 }
 
 function rankingText(value) {
@@ -199,10 +183,10 @@ function startDashboard(dataset) {
   const clearButton = byId("clear-selection");
   const comparisonContainer = byId("comparison-view");
   const comparisonStatus = byId("comparison-status");
-  byId("dataset-summary").textContent = `全量数据　${classes.length} 个班级 · ${nodes.length} 名学生`;
   const scatter = createScatterView(byId("scatter-view"), (ids) => setSelection(ids, "scatter"));
   const network = createNetworkView(byId("network-view"), (ids) => setSelection(ids, "network"));
   let comparisonView;
+  let pendingComparison;
   let scopedNodes;
   let scopedEdges;
   let visibleIds;
@@ -340,6 +324,7 @@ function startDashboard(dataset) {
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
         onClearSelection: clearSelectionAndRender,
       });
+      if (pendingComparison) comparisonView.setMode(...pendingComparison);
       render();
     } catch (error) {
       showComparisonError(error);
@@ -374,13 +359,13 @@ function startDashboard(dataset) {
   });
 
   updateScope();
-  render();
   byId("dashboard-controls").disabled = false;
   studentInput.disabled = false;
   byId("locate-student").disabled = false;
 
   const resizeObserver = new ResizeObserver((entries) => {
     for (const { target } of entries) {
+      if (!target.clientWidth || !target.clientHeight) continue;
       if (target.id === "scatter-view") scatter.resize();
       else network.resize();
     }
@@ -388,6 +373,25 @@ function startDashboard(dataset) {
   resizeObserver.observe(byId("scatter-view"));
   resizeObserver.observe(byId("network-view"));
   void loadComparison();
+  return (preset) => {
+    if (preset) {
+      const { classId, metric, mode, ids, cellKey, crossGrouping, source = "comparison" } = preset;
+      Object.assign(state, {
+        classId, communityId: null, metric,
+        comparisonMetric: preset.comparisonMetric, threshold: preset.threshold,
+      });
+      primaryMetric.value = metric;
+      comparisonMetric.value = state.comparisonMetric;
+      threshold.value = state.threshold;
+      clearSelection();
+      updateScope();
+      state.selectedIds = new Set(ids.filter(id => visibleIds.has(id)));
+      state.selectionSource = source;
+      pendingComparison = [mode, crossGrouping, cellKey];
+      comparisonView?.setMode(...pendingComparison);
+    }
+    render();
+  };
 }
 
 async function initialize() {
@@ -398,17 +402,24 @@ async function initialize() {
     filterToggle.setAttribute("aria-expanded", String(expanded));
     filterToggle.textContent = expanded ? "收起筛选" : "展开筛选";
   });
-  if (!window.echarts) {
-    status.textContent = "图表库载入失败，请确认网络可访问 jsDelivr，然后重新载入页面。";
-    status.classList.add("status-error");
-    return;
-  }
-
   try {
-    startDashboard(await loadData());
+    const dataset = await loadData();
     status.hidden = true;
+    byId("dataset-summary").textContent = `${dataset.classes.length} 个班级 · ${dataset.nodes.length} 名学生 · ${dataset.edges.length.toLocaleString("zh-CN")} 条有向提名`;
+    let showDashboard;
+    createStory(dataset, preset => {
+      if (!window.echarts) {
+        status.textContent = "图表库载入失败，请检查 web/vendor 目录后刷新。";
+        status.hidden = false;
+        status.classList.add("status-error");
+        return;
+      }
+      showDashboard ??= startDashboard(dataset);
+      showDashboard(preset);
+    });
   } catch (error) {
     console.error(error);
+    status.hidden = false;
     status.textContent = "页面初始化失败，请从 web 目录启动本地 HTTP 服务后重新载入。";
     status.classList.add("status-error");
   }

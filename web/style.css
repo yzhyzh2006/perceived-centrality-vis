@@ -38,18 +38,6 @@ button:disabled, select:disabled, input:disabled { cursor: default; }
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .page-width { width: min(calc(100% - 64px), 1560px); margin-inline: auto; }
-.masthead { background: linear-gradient(105deg, #16324f 25%, #205763 100%); color: #fff; }
-.masthead-content, .brand { display: flex; align-items: center; }
-.masthead-content { justify-content: space-between; gap: 24px; padding-block: 24px; }
-.brand { gap: 15px; }
-.brand-mark {
-  width: 48px; height: 48px; flex: none;
-  border: 1px solid #6a969e; border-radius: 14px;
-  background: #2e536b; color: #a5ece6;
-}
-.masthead h1 { font-size: clamp(1.45rem, 2.2vw, 2.15rem); line-height: 1.3; font-weight: 700; letter-spacing: .02em; }
-.masthead .brand p { margin-top: 5px; color: #d7e7ec; font-size: .85rem; }
-.dataset-summary { color: #d9edf0; font-size: .85rem; white-space: nowrap; }
 .icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .dashboard {
   display: grid;
@@ -303,12 +291,6 @@ button:disabled, select:disabled, input:disabled { cursor: default; }
 }
 @media (max-width: 760px) {
   .page-width { width: calc(100% - 24px); }
-  .masthead-content { padding-block: 14px; }
-  .masthead h1 { font-size: 1.1rem; }
-  .brand { gap: 10px; }
-  .brand-mark { width: 39px; height: 39px; }
-  .masthead .brand p { font-size: .75rem; }
-  .dataset-summary { display: none; }
   .chart-grid { grid-template-columns: minmax(0, 1fr); }
   .chart { height: 325px; }
   .kpi-card { padding-inline: 11px; }

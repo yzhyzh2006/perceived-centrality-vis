@@ -1,4 +1,4 @@
-import { escapeHtml, gapCategory, groupCrossCommunityReversals, CATEGORY_LABELS, METRICS } from "./presentation.js";
+import { escapeHtml, gapCategory, groupCrossCommunityReversals, transitionCells, CATEGORY_LABELS, METRICS } from "./presentation.js";
 
 const percentFormat = new Intl.NumberFormat("zh-CN", {
   style: "percent", maximumFractionDigits: 1,
@@ -88,12 +88,21 @@ export function createComparisonView(container, callbacks) {
   }
   grouping.addEventListener("change", refreshGroupingOrMode);
 
+  function setMode(mode, crossGrouping = grouping.value, cellKey = null) {
+    currentMode = mode;
+    activeCellKey = cellKey;
+    grouping.value = crossGrouping;
+    for (const [key, button] of Object.entries(tabs)) {
+      button.classList.toggle("active", key === mode);
+      button.setAttribute("aria-pressed", String(key === mode));
+    }
+  }
+  setMode(currentMode);
+
   Object.entries(tabs).forEach(([mode, btn]) => {
     btn.onclick = () => {
       if (currentMode === mode) return;
-      currentMode = mode;
-      Object.values(tabs).forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
+      setMode(mode);
       refreshGroupingOrMode();
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         chartDom.getAnimations().forEach(animation => animation.cancel());
@@ -365,21 +374,7 @@ function renderLogic(view) {
   function drawMatrix(nodes, metric, comparisonMetric, threshold, eligibleCount) {
     const centerLabel = threshold > 1 ? "未达阈值" : CATEGORY_LABELS.equal;
     const catLabels = [CATEGORY_LABELS.over, centerLabel, CATEGORY_LABELS.under];
-    const cells = catLabels.flatMap((_, row) => catLabels.map((_, col) => ({
-      value: [col, row, 0],
-      studentIds: [],
-    })));
-    const categoryIndex = (gap) => gap >= threshold ? 0 : gap <= -threshold ? 2 : 1;
-    for (const node of nodes) {
-      const gap1 = node.gaps[metric];
-      const gap2 = node.gaps[comparisonMetric];
-      if (!Number.isFinite(gap1) || !Number.isFinite(gap2)) continue;
-      const row = categoryIndex(gap1);
-      const col = categoryIndex(gap2);
-      const cell = cells[row * catLabels.length + col];
-      cell.value[2] += 1;
-      cell.studentIds.push(node.id);
-    }
+    const cells = transitionCells(nodes, metric, comparisonMetric, threshold);
 
     const maxCount = Math.max(1, ...cells.map(({ value }) => value[2]));
     const tiles = cells.map(cell => {
@@ -467,13 +462,14 @@ function renderLogic(view) {
   }
 
   const observer = new ResizeObserver(() => {
-    if (!chartInstance) return;
+    if (!chartInstance || !container.clientWidth) return;
     chartInstance.dispatchAction({ type: "hideTip" });
     chartInstance.resize();
   });
   observer.observe(container);
 
   return {
+    setMode,
     render(view) { renderLogic(view); }
   };
 }

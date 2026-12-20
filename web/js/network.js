@@ -25,7 +25,7 @@ function convexHull(points) {
   return half(sorted).concat(half([...sorted].reverse()));
 }
 
-function networkLayout(nodes, edges, removedId) {
+export function networkLayout(nodes, edges, removedId) {
   const groupsById = new Map();
   for (const node of nodes) {
     if (!groupsById.has(node.communityId)) {
