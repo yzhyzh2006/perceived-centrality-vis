@@ -1,4 +1,5 @@
 import { createRectangleBrush } from './rectangleBrush.js';
+import { motionOK } from './motion.js';
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
@@ -215,15 +216,22 @@ function tooltip(node, metric, comparisonMetric) {
   </div>`;
 }
 
-export function createScatterView(container, onSelect) {
+export function createScatterView(container, onSelect, onPreview) {
   const chart = window.echarts.init(container);
   let points = [];
+  let lastMetric, lastScope;
   const brush = createRectangleBrush(chart, document.getElementById('scatter-brush'), () =>
     points.map(({ id, value }) => {
       // Use the displayed (jittered) point, not the raw decile pair.
       const [x, y] = chart.convertToPixel({ seriesId: STUDENT_SERIES }, value);
       return { id, x, y };
-    }), onSelect);
+    }), onSelect, onPreview);
+
+  chart.on('mouseover', { seriesId: STUDENT_SERIES }, ({ data }) => {
+    if (data?.node) onPreview([data.id]);
+  });
+  chart.on('mouseout', { seriesId: STUDENT_SERIES }, () => onPreview([]));
+  chart.getZr().on('globalout', () => onPreview([]));
 
   chart.on('click', { seriesId: STUDENT_SERIES }, ({ data }) => {
     if (!data?.node) return;
@@ -232,7 +240,22 @@ export function createScatterView(container, onSelect) {
   });
 
   return {
+    anchors(ids) {
+      const pointsById = new Map();
+      const rect = container.getBoundingClientRect();
+      if (!rect.width) return pointsById;
+      for (const { id, value, itemStyle, symbolSize } of points) {
+        if (ids && !ids.has(id)) continue;
+        const [x, y] = chart.convertToPixel({ seriesId: STUDENT_SERIES }, value);
+        pointsById.set(id, { x: x + rect.left, y: y + rect.top, color: itemStyle.color, r: symbolSize / 2 });
+      }
+      return pointsById;
+    },
     render(view) {
+      const scope = [view.classId, view.communityId].join('/');
+      const move = lastScope === scope && lastMetric !== view.metric && motionOK();
+      lastScope = scope;
+      lastMetric = view.metric;
       points = buildPoints(view);
       brush.refresh(points.length ? '' : '当前范围没有可框选的散点');
       const lastPoint = points.at(-1);
@@ -245,7 +268,10 @@ export function createScatterView(container, onSelect) {
         selectedPoint.label.show = false;
       }
       chart.setOption({
-        animation: false,
+        animation: move,
+        animationDuration: 0,
+        animationDurationUpdate: 430,
+        animationEasingUpdate: 'cubicInOut',
         aria: {
           enabled: true,
           label: {
@@ -259,6 +285,7 @@ export function createScatterView(container, onSelect) {
           trigger: 'item',
           confine: true,
           className: 'chart-tooltip',
+          hideDelay: 0,
           backgroundColor: 'rgba(255,255,255,.92)',
           borderColor: '#d6e3e1',
           padding: [8, 11],
@@ -295,6 +322,7 @@ export function createScatterView(container, onSelect) {
           },
         }, {
           id: 'rank-regions',
+          animation: false,
           type: 'custom',
           coordinateSystem: 'cartesian2d',
           renderItem: rankRegions,
@@ -304,6 +332,7 @@ export function createScatterView(container, onSelect) {
           z: 0,
         }, {
           id: 'rank-comparison',
+          animation: false,
           type: 'custom',
           coordinateSystem: 'cartesian2d',
           renderItem: (params, api) => drawRankComparison(params, api, comparison),
@@ -315,6 +344,7 @@ export function createScatterView(container, onSelect) {
       });
     },
     resize() {
+      if (chart.getWidth() === container.clientWidth && chart.getHeight() === container.clientHeight) return;
       brush.cancel();
       chart.dispatchAction({ type: 'hideTip' });
       chart.resize();

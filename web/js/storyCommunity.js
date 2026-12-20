@@ -199,4 +199,14 @@ export function mountCommunity({ copy, art, dataset, actions }) {
     actions.cue(9, () => selectGroup(0, 2));
     actions.cue(13, () => selectGroup(1, 2));
   }
+  function cleanup() {}
+  cleanup.anchors = () => {
+    const group = sides[currentSide].groups[currentGroup];
+    const dots = buttons[currentSide][currentGroup].querySelectorAll('.cohort-lit');
+    return new Map(group.studentIds.map((id, i) => {
+      const rect = dots[i].getBoundingClientRect();
+      return [id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, color: getComputedStyle(dots[i]).backgroundColor }];
+    }));
+  };
+  return cleanup;
 }

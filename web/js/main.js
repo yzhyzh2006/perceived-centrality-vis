@@ -1,6 +1,7 @@
 import { createNetworkView } from "./network.js";
 import { CATEGORY_LABELS, countReversals, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
 import { createStory } from "./story.js";
+import { createLinkPreview } from "./linkPreview.js";
 import { createSelectionTools } from "./selectionTools.js";
 import { createScatterView } from "./scatter.js";
 import { showGroupDetails } from "./groupDetails.js";
@@ -196,9 +197,42 @@ function startDashboard(dataset, track) {
     const next = tools.combine(ids, toggle);
     setSelection(next, !next.length && tools.isCombining() ? "tools" : source);
   }
-  const scatter = createScatterView(byId("scatter-view"), ids => selectFromPlot("scatter", ids));
-  const network = createNetworkView(byId("network-view"), (ids, toggle) => selectFromPlot("network", ids, toggle));
+  const previewPlot = source => (ids, brushing) => {
+    // Show what releasing the brush would select, including set operations.
+    links.preview(source, brushing ? tools.combine(ids) : ids);
+  };
+  const scatter = createScatterView(byId("scatter-view"), ids => selectFromPlot("scatter", ids), previewPlot("scatter"));
+  const network = createNetworkView(byId("network-view"), (ids, toggle) => selectFromPlot("network", ids, toggle), previewPlot("network"));
   let comparisonView;
+  const links = createLinkPreview(document.querySelector('.chart-grid'), scatter, network,
+    () => comparisonView, new Map(nodes.map(node => [node.id, node])), state);
+  const layoutButton = byId('view-layout');
+  const lab = byId('explore');
+  function switchLayout(compact) {
+    links.clear();
+    const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Move the two plots together with their connecting overlay. Animate only
+    // translation so ECharts can redraw labels at their final, unscaled size.
+    const panels = [...lab.querySelectorAll('.chart-grid, .comparison-panel')];
+    const before = panels.map(panel => panel.getBoundingClientRect());
+    for (const panel of panels) panel.getAnimations().forEach(animation => animation.cancel());
+    lab.classList.toggle('linked-layout', compact);
+    layoutButton.setAttribute('aria-pressed', String(compact));
+    layoutButton.textContent = compact ? '常规布局' : '三图同屏';
+    layoutButton.title = compact ? '还原概览与详情布局' : '同时查看散点图、关系网与对比面板';
+    window.scrollTo(0, 0);
+    if (!animate) return;
+    for (const [i, panel] of panels.entries()) {
+      const after = panel.getBoundingClientRect();
+      const dx = before[i].left - after.left;
+      const dy = Math.max(-180, Math.min(180, before[i].top - after.top));
+      panel.animate([
+        { opacity: .43, transform: `translate(${dx}px, ${dy}px)` },
+        { opacity: 1, transform: 'none' },
+      ], { duration: 380, easing: 'cubic-bezier(.2,.7,.22,1)' });
+    }
+  }
+  layoutButton.onclick = () => switchLayout(!lab.classList.contains('linked-layout'));
   let pendingComparison;
   let scopedNodes;
   let scopedEdges;
@@ -310,6 +344,7 @@ function startDashboard(dataset, track) {
     state.selectedIds = new Set(ids.filter((id) => visibleIds.has(id)));
     state.selectionSource = state.selectedIds.size > 0 || source === "comparison" || source === "tools" ? source : null;
     render();
+    if (state.selectedIds.size === 1) links.pulse([...state.selectedIds], source);
   }
 
   function changeSetting(key, value) {
@@ -348,6 +383,7 @@ function startDashboard(dataset, track) {
   byId("network-class-view").addEventListener("change", rememberAnalysis);
 
   function render() {
+    links.clear();
     const view = {
       ...state,
       selectedIds: new Set(state.selectedIds),
@@ -396,6 +432,8 @@ function startDashboard(dataset, track) {
         onClassSelect: selectClass,
         onCommunitySelect: selectCommunity,
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
+        onKeepSelection: (ids) => setSelection(ids, "tools"),
+        onPreview: (ids) => links.preview("comparison", ids),
         onClearSelection: clearSelectionAndRender,
         onModeChange: rememberAnalysis,
       });
@@ -444,11 +482,12 @@ function startDashboard(dataset, track) {
       if (target.id === "scatter-view") scatter.resize();
       else network.resize();
     }
+    links.refresh();
   });
   resizeObserver.observe(byId("scatter-view"));
   resizeObserver.observe(byId("network-view"));
   void loadComparison();
-  return (preset) => {
+  function openDashboard(preset) {
     if (preset) {
       tools.reset();
       const { classId, metric, mode, ids, cellKey, crossGrouping, source = "comparison" } = preset;
@@ -468,7 +507,14 @@ function startDashboard(dataset, track) {
       comparisonView?.setMode(...pendingComparison);
     }
     render();
+  }
+  openDashboard.anchors = () => {
+    const ids = state.selectedIds.size ? state.selectedIds : null;
+    // Prefer the scatter when an observation has a position in both charts.
+    return new Map([...network.anchors(ids), ...scatter.anchors(ids)]);
   };
+  openDashboard.clearPreview = links.clear;
+  return openDashboard;
 }
 
 async function initialize() {
@@ -493,6 +539,7 @@ async function initialize() {
       }
       showDashboard ??= startDashboard(dataset, track);
       showDashboard(preset);
+      return showDashboard;
     });
   } catch (error) {
     console.error(error);

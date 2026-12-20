@@ -67,14 +67,32 @@
 .flow-chart .flow-total { fill: #becfda; font-size: .88rem; font-weight: 400; }
 .flow-chart .flow-count { font-size: .8rem; font-weight: 650; }
 .flow-chart [data-flow] { cursor: pointer; transition: opacity 160ms ease; }
-.flow-chart [data-flow]:focus-visible { outline: 2px solid #72e5d1; outline-offset: 2px; }
-.flow-band { fill-opacity: .18; stroke: #a3cbe7; stroke-opacity: .14; transition: fill-opacity 180ms ease; }
-.flow-band.is-reversal { fill-opacity: .8; stroke-opacity: .5; }
-.flow-active .flow-band { fill-opacity: .78; stroke: #d4f7ff; stroke-opacity: .8; }
-.flow-muted { opacity: .18; }
-.flow-current { pointer-events: none; stroke: white; stroke-width: 1.8; stroke-linecap: round; opacity: .84; stroke-dasharray: 1.4 18.6; }
+.flow-chart [aria-disabled="true"] { pointer-events: none; cursor: default; }
+.flow-chart [aria-disabled="true"] :is(.flow-badge, .flow-current, .flow-arrow) { display: none; }
+.flow-chart [role="button"]:focus-visible { outline: 2px solid #72e5d1; outline-offset: 2px; }
+.flow-band {
+  fill-opacity: .18; stroke: #a3cbe7; stroke-opacity: .14;
+  transition: fill-opacity 180ms ease, stroke-opacity 180ms ease;
+}
+.flow-band.is-reversal { fill-opacity: .8; stroke-opacity: .52; }
+.flow-linked .flow-band { fill-opacity: .63; stroke: #d4f7ff; stroke-opacity: .65; }
+.flow-active .flow-band { fill-opacity: .94; stroke-opacity: 1; }
+.flow-muted { opacity: .15; }
+.flow-current, .flow-arrow, .flow-caps {
+  pointer-events: none; opacity: 0; fill: none; stroke: white; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; transition: opacity 200ms ease;
+}
+.flow-current { stroke-dasharray: 1.4 18.6; }
+.is-reversal ~ .flow-current { opacity: .84; }
+.is-reversal ~ .flow-arrow { opacity: .85; }
+.flow-linked .flow-current, .flow-linked .flow-arrow { opacity: 1; }
+.flow-arrow { stroke-width: 2.4; filter: drop-shadow(0 1px 2px #102937); }
+.flow-caps { stroke-width: 9; stroke: #d8fff8; }
+.flow-active .flow-caps { opacity: .95; }
+.flow-linked .flow-rail, .flow-linked .flow-badge { filter: drop-shadow(0 0 5px #94e9f078); }
+.flow-linked .flow-total { fill: white; }
 @media (prefers-reduced-motion: no-preference) {
-  .flow-current { animation: flow-travel 2.5s linear infinite; }
+  .flow-linked .flow-current, .is-reversal ~ .flow-current { animation: flow-travel 2.5s linear infinite; }
   @keyframes flow-travel { to { stroke-dashoffset: -20; } }
 }
 .flow-summary, .flow-guide { text-align: center; text-wrap: pretty; }

@@ -284,5 +284,8 @@ export function mountGaps({ copy, art, dataset, actions, gapEntry }) {
   actions.cue(11, () => { metric = 'betweenness'; show('rank'); });
   actions.cue(16, () => { metric = 'eigenvector'; show('pair'); });
   actions.cue(21, () => { metric = 'betweenness'; show('pair'); });
-  return plot.disconnect;
+  const cleanup = plot.disconnect;
+  // The paired means are aggregate marks, not individual observations.
+  cleanup.anchors = () => mode === 'pair' ? new Map() : plot.anchors();
+  return cleanup;
 }

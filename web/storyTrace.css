@@ -25,7 +25,7 @@
   background: transparent; border: 1px solid transparent; border-radius: 7px;
 }
 .trace-bins button:disabled { opacity: .55; }
-.trace-bins button:enabled:hover, .trace-bins [aria-pressed="true"] {
+.trace-bins button:enabled:hover, .trace-bins button.trace-current, .trace-bins [aria-pressed="true"] {
   background: color-mix(in srgb, var(--line), transparent 92%);
   border-color: color-mix(in srgb, var(--line), transparent 55%);
 }
@@ -33,6 +33,10 @@
 .trace-bins button > span:last-child { color: #adc3d9; font-size: .83rem; }
 .trace-bins i { height: 7px; display: block; background: #203449; border-radius: 10px; }
 .trace-bins b { height: 100%; display: block; background: var(--line); border-radius: inherit; }
+.trace-bins button.trace-current b { box-shadow: 0 0 11px color-mix(in srgb, var(--line), transparent 55%); }
+.trace-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.trace-reset { flex: none; border: 0; background: none; color: var(--sea); padding: 1px 4px; font-size: .8rem; }
+.trace-reset:hover { text-decoration: underline; }
 .trace-missing { color: #a0b9ce; font-size: .8rem; }
 .trace-figure { display: grid; width: 100%; min-width: 0; gap: 10px; }
 .trace-svg { width: 100%; display: block; height: clamp(265px, 44svh, 470px); overflow: visible; }
@@ -44,6 +48,10 @@
 .trace-zero line { stroke: #99decc; stroke-width: 1px; stroke-dasharray: 6 5; }
 .trace-paths path { stroke-width: 1.8px; fill: none; cursor: pointer; }
 .trace-lit { stroke-width: 3px; fill: none; filter: drop-shadow(0 0 4px #69d6ff4d); }
+.trace-spark {
+  stroke: #fff; stroke-width: 4px; stroke-linecap: round; fill: none;
+  filter: drop-shadow(0 0 6px #fff); opacity: 0;
+}
 .trace-focus text { font-weight: 600; font-size: .81rem; }
 .trace-tools { justify-content: center; gap: 16px; flex-wrap: wrap; }
 .trace-quick:empty { display: none; }
@@ -74,8 +82,26 @@
   .trace-note { font-size: .78rem; min-height: 3.2em; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .trace-bins b { transform-origin: left; animation: trace-extend .38s ease-out; }
-  .trace-svg:not(:hover) .trace-lit { stroke-dasharray: 1; animation: trace-follow .58s ease-out; }
+  .trace-bins b {
+    transform-origin: left; animation: trace-extend .38s ease-out;
+    transition: width .37s cubic-bezier(.2,.75,.2,1), box-shadow .18s;
+  }
+  .trace-bins button, .trace-quick button { transition: color .18s, background-color .18s, border-color .18s; }
+  .trace-paths path { transition: stroke .36s ease-out, opacity .21s ease-out; }
+  .trace-replay .trace-lit { stroke-dasharray: 1; animation: trace-follow .5s ease-in-out; }
+  .trace-replay .trace-spark { stroke-dasharray: .012 1; animation: trace-spark .5s ease-in-out; }
+  .trace-replay .trace-halo { animation: trace-halo .52s ease-out var(--arrival); }
+  .trace-replay .trace-value { animation: trace-value .22s ease-out var(--arrival) backwards; }
+  @keyframes trace-spark {
+    from { stroke-dashoffset: 0; }
+    12%, 90% { opacity: .96; }
+    to { stroke-dashoffset: -1; }
+  }
+  @keyframes trace-halo {
+    0% { transform: scale(.7); opacity: .66; }
+    75% { transform: scale(2); opacity: 0; }
+  }
+  @keyframes trace-value { from { opacity: 0; transform: translateX(-5px); } }
   @keyframes trace-follow { from { stroke-dashoffset: 1; } }
   @keyframes trace-extend { from { transform: scaleX(0); } }
 }

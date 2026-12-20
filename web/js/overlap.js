@@ -1,4 +1,5 @@
 import { countReversals } from './presentation.js';
+import { motionOK } from './motion.js';
 
 const pairs = [
   { label: '介数 × 特征向量', metric: 'betweenness', comparisonMetric: 'eigenvector' },
@@ -37,7 +38,7 @@ function explanation(stats, threshold) {
   return `三项评分齐全的 ${stats.eligible} 人中，${stats.repeated} 人在两组对照中都反转。三个偏差不可能两两反号，所以每人最多计入两组。`;
 }
 
-export function mountOverlap({ copy, art, actions, cohort }) {
+export function mountOverlap({ copy, art, actions, cohort, state }) {
   copy.innerHTML = `
     <p class="story-kicker">三项对照 · 反转重合</p>
     <h2 class="overlap-title"></h2>
@@ -62,24 +63,27 @@ export function mountOverlap({ copy, art, actions, cohort }) {
         </div>
         <div class="overlap-guides" aria-hidden="true"></div>
       </div>
-      <p class="overlap-caption">每人只归入一列，亮点表示该组学生在对应的两项指标间反转。点击一列追踪这组学生。</p>
+      <p class="overlap-caption"></p>
     </div>`;
   const slider = copy.querySelector('input');
-  slider.value = String(cohort.threshold ?? 1);
+  slider.value = String(state.threshold ?? 1);
   const headline = copy.querySelector('.overlap-title');
   const detail = copy.querySelector('.overlap-detail');
   const explore = copy.querySelector('.story-primary');
   const reset = copy.querySelector('.overlap-reset');
   const grid = art.querySelector('.overlap-grid');
   const totals = grid.querySelectorAll('.overlap-rows strong');
-  let stats, selected;
+  const caption = art.querySelector('.overlap-caption');
+  let stats, selected, activeIds, tracked, focusIndex;
 
   const columns = patterns.map((indices, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'overlap-column ' + (indices.length === 2 ? 'overlap-double' : 'overlap-single');
     button.innerHTML = `
-      <span class="overlap-space"><span class="overlap-bar"><strong></strong></span></span>
+      <span class="overlap-space"><span class="overlap-bar">
+        <strong></strong><span class="overlap-people" aria-hidden="true"></span>
+      </span></span>
       <span class="overlap-dots">
         ${pairs.map((_, i) => `<i class="${indices.includes(i) ? 'overlap-lit' : ''}"></i>`).join('')}
       </span>`;
@@ -87,36 +91,118 @@ export function mountOverlap({ copy, art, actions, cohort }) {
       button.style.setProperty('--start', indices[0]);
       button.style.setProperty('--length', indices[1] - indices[0]);
     }
-    button.addEventListener('click', () => select(selected === index ? null : index));
+    button.addEventListener('click', () => {
+      state.pin = null;
+      state.selection = selected === index ? null : {
+        label: `反转重合第 ${index + 1} 列`, ids: stats.groups[index].ids,
+      };
+      renderSelection();
+    });
+    button.onpointerenter = button.onfocus = () => { if (!button.disabled) highlight(index); };
+    button.onpointerleave = button.onblur = () => highlight(focusIndex);
     grid.append(button);
     return button;
   });
 
-  function select(index) {
-    selected = index;
+  const spaces = columns.map(column => column.querySelector('.overlap-space'));
+  const bars = columns.map(column => column.querySelector('.overlap-bar'));
+  const people = columns.map(column => column.querySelector('.overlap-people'));
+
+  function highlight(index) {
     const group = stats.groups[index];
-    const ids = group ? group.ids : stats.ids;
+    totals.forEach((cell, i) => {
+      cell.parentElement.classList.toggle('overlap-relevant', !!group && group.indices.includes(i));
+    });
+  }
+
+  function renderSelection() {
+    // A transferred selection refers to real students, even when moving the
+    // threshold sends them to different columns or out of the chart.
+    tracked = state.pin ? new Set([state.pin]) : state.selection && new Set(state.selection.ids);
+    activeIds = tracked ? stats.ids.filter(id => tracked.has(id)) : stats.ids;
+    selected = null;
     for (const [i, button] of columns.entries()) {
-      button.setAttribute('aria-pressed', String(index === i));
-      button.classList.toggle('overlap-dim', !!group && index !== i);
+      const group = stats.groups[i], n = group.ids.length;
+      const count = tracked ? group.ids.filter(id => tracked.has(id)).length : 0;
+      const matches = tracked && count === tracked.size && count === n;
+      if (matches) selected = i;
+      button.setAttribute('aria-pressed', String(!!matches));
+      button.setAttribute('aria-label', `${groupName(group.indices)}，${n} 人` + (tracked ? `，选中 ${count} 人` : ''));
+      button.classList.toggle('overlap-dim', !!tracked && !count);
+      button.classList.toggle('overlap-linked', count > 0);
+      button.querySelector('strong').innerHTML = n + (count && count < n ? `<small>${count}</small>` : '');
+      for (const dot of people[i].children) {
+        dot.classList.toggle('is-tracked', !!tracked?.has(dot.dataset.id));
+      }
     }
-    reset.hidden = !group;
-    if (group) {
-      const examples = ['423', '413'].filter(id => ids.includes(id));
-      detail.textContent = `这 ${ids.length} 人${groupName(group.indices)}。` +
+    focusIndex = state.pin ? stats.groups.findIndex(group => group.ids.includes(state.pin)) : selected;
+    highlight(focusIndex);
+    reset.hidden = !tracked;
+    const group = stats.groups[focusIndex];
+    const partial = tracked && columns.some(button => button.querySelector('small'));
+    caption.textContent = partial
+      ? '柱内每点 1 人，白点代表选中者，小圆标显示选中人数。下方亮点表示反转组合。'
+      : '柱内每点 1 人。下方亮点表示反转组合，点击任一列追踪这批学生。';
+    if (state.pin) {
+      detail.textContent = group ? `学生 ${state.pin} ${groupName(group.indices)}，位于第 ${focusIndex + 1} 列（共 ${group.ids.length} 人）。`
+        : `学生 ${state.pin} 在当前阈值下未反转。降低阈值或切回偏差轨迹可继续查看。`;
+    } else if (tracked && !group) {
+      detail.textContent = `${state.selection.label}的 ${tracked.size} 人中，有 ${activeIds.length} 人达到当前反转阈值。切回偏差轨迹仍可查看原组。`;
+    } else if (group) {
+      const examples = ['423', '413'].filter(id => tracked.has(id));
+      detail.textContent = `这 ${activeIds.length} 人${groupName(group.indices)}。` +
         (examples.length ? `其中有学生 ${examples.join(' 和 ')}。` : '');
     } else {
       const first = stats.totals.findIndex(total => total > 0);
-      detail.textContent = ids.length
-        ? `分析页会保留这 ${ids.length} 人，先显示「${pairs[first].label}」中的 ${stats.totals[first]} 名反转者。`
+      detail.textContent = activeIds.length
+        ? `分析页会保留这 ${activeIds.length} 人，先显示「${pairs[first].label}」中的 ${stats.totals[first]} 名反转者。`
         : '调整阈值只会重新计算反转，不会改变所选的学生范围。';
     }
-    explore.disabled = !ids.length;
-    explore.textContent = ids.length ? `在分析页追踪这 ${ids.length} 人` : '当前范围内无人反转';
+    explore.disabled = !activeIds.length;
+    explore.textContent = !activeIds.length ? (tracked ? '选中者未反转' : '当前范围内无人反转')
+      : state.pin ? `查看学生 ${state.pin}` : `在分析页追踪这 ${activeIds.length} 人`;
+  }
+
+  function packDots() {
+    const width = bars[0].clientWidth;
+    const peak = Math.max(1, ...stats.groups.map(group => group.ids.length));
+    const chartHeight = spaces[0].clientHeight;
+    if (!width || !chartHeight) return;
+    const across = Math.max(1, Math.round(Math.sqrt(width * peak / chartHeight)));
+    for (const [i, area] of people.entries()) {
+      const n = stats.groups[i].ids.length;
+      if (!n) continue;
+      const rows = Math.ceil(n / across);
+      const step = chartHeight * n / (peak * rows);
+      area.style.setProperty('--dot', Math.min(7, .67 * width / across, .7 * step) + 'px');
+      for (const [j, dot] of [...area.children].entries()) {
+        const row = Math.floor(j / across);
+        const rowLength = Math.min(across, n - row * across);
+        dot.style.left = (50 + (j % across - (rowLength - 1) / 2) * 100 / across) + '%';
+        dot.style.bottom = (row + .5) * 100 / rows + '%';
+      }
+    }
+  }
+
+  function anchors() {
+    const map = new Map();
+    if (!grid.clientWidth) return map;
+    for (const [i, area] of people.entries()) {
+      const color = getComputedStyle(columns[i]).color;
+      for (const dot of area.children) {
+        const id = dot.dataset.id;
+        if (tracked && !tracked.has(id)) continue;
+        const rect = dot.getBoundingClientRect();
+        map.set(id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, color });
+      }
+    }
+    return map;
   }
 
   function update() {
+    const before = stats && motionOK() && anchors();
     const threshold = slider.valueAsNumber;
+    state.threshold = threshold;
     stats = overlapGroups(cohort.nodes, threshold);
     slider.disabled = !stats.eligible;
     const { ids, groups, occurrences, repeated } = stats;
@@ -135,21 +221,33 @@ export function mountOverlap({ copy, art, actions, cohort }) {
       const group = groups[i];
       const size = group.ids.length;
       column.disabled = !size;
-      column.setAttribute('aria-label', `${groupName(group.indices)}，${size} 人`);
-      column.querySelector('strong').textContent = size;
       column.style.setProperty('--share', size / peak * 100 + '%');
+      people[i].replaceChildren(...group.ids.map(id => {
+        const dot = document.createElement('i');
+        dot.dataset.id = id;
+        return dot;
+      }));
     });
-    select(null);
+    renderSelection();
+    packDots();
+    if (before) actions.move(before, anchors());
   }
 
   explore.addEventListener('click', () => {
-    const group = stats.groups[selected];
-    const first = group ? group.indices[0] : stats.totals.findIndex(total => total > 0);
+    const ids = new Set(activeIds);
+    const first = pairs.findIndex((_, i) => stats.groups.some(group =>
+      group.indices.includes(i) && group.ids.some(id => ids.has(id))));
     if (first < 0) return;
     const { metric, comparisonMetric } = pairs[first];
-    actions.explore({ metric, comparisonMetric, threshold: slider.valueAsNumber, ids: group ? group.ids : stats.ids });
+    actions.explore({ metric, comparisonMetric, threshold: slider.valueAsNumber, ids: activeIds });
   });
   slider.addEventListener('input', update);
-  reset.addEventListener('click', () => select(null));
+  reset.addEventListener('click', () => {
+    state.selection = state.pin = null;
+    renderSelection();
+  });
   update();
+  const observer = new ResizeObserver(packDots);
+  observer.observe(spaces[0]);
+  return { anchors, clear: () => observer.disconnect() };
 }

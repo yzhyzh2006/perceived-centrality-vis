@@ -25,6 +25,16 @@ function percentageAxis(name) {
 
 const REVERSAL_OUTLINE = '#126c64';
 const ACTIVE_CELL_OUTLINE = '#163b4c';
+const linkedEmphasis = {
+  itemStyle: {
+    opacity: 1, borderColor: '#087c81', borderWidth: 2,
+    shadowBlur: 12, shadowColor: 'rgba(9, 151, 145, 0.32)',
+  },
+};
+const selectedBadge = {
+  fontSize: 11, fontWeight: 600, color: '#13565d', backgroundColor: '#d9f4ee',
+  padding: [2, 5], borderRadius: 4, lineHeight: 20,
+};
 
 function matrixOutline(_params, api) {
   const [x, y] = api.coord([api.value(0), api.value(1)]);
@@ -36,6 +46,10 @@ function matrixOutline(_params, api) {
     shape: { x: x - width / 2 + inset, y: y - height / 2 + inset, width: width - 2 * inset, height: height - 2 * inset, r: 5 },
     style: { fill: 'none', stroke: selected ? ACTIVE_CELL_OUTLINE : REVERSAL_OUTLINE, lineWidth: selected ? 3 : 2 },
   };
+}
+
+function matrixMargins(width) {
+  return width < 420 ? { left: 62, right: 10 } : { left: '17%', right: '12%' };
 }
 
 export function createComparisonView(container, callbacks) {
@@ -66,6 +80,11 @@ export function createComparisonView(container, callbacks) {
   let chartInstance = null;
   let lastView = null; 
   let activeCellKey = null;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let layoutKey = null;
+  let marks = [];
+  let highlighted = [];
+  let linkedIds = [];
 
   const tabs = {
     class: container.querySelector("#btn-mode-class"),
@@ -78,9 +97,67 @@ export function createComparisonView(container, callbacks) {
   const chartDom = container.querySelector("#echarts-container");
   const grouping = container.querySelector("#cross-grouping");
 
+  // Hovering links the charts without changing the selection or undo stack.
+  // A separate highlight key keeps ECharts' own local hover independent.
+  function preview(ids) {
+    linkedIds = ids;
+    const members = new Set(ids);
+    const next = ids.length ? marks.filter(mark => mark.ids.some(id => members.has(id))) : [];
+    const apply = (type, items) => {
+      if (!items.length) return;
+      const batch = items.map(({ seriesIndex, dataIndex }) => ({ seriesIndex, dataIndex }));
+      chartInstance.dispatchAction({ type, batch, highlightKey: 'linked', notBlur: true }, { silent: true });
+    };
+    apply('downplay', highlighted.filter(item => !next.includes(item)));
+    apply('highlight', next.filter(item => !highlighted.includes(item)));
+    highlighted = next;
+  }
+
+  function publish(ids) {
+    callbacks.onPreview?.(ids || []);
+  }
+
+  function display(option, key = currentMode) {
+    const changed = key !== layoutKey;
+    const motion = !reducedMotion.matches;
+    marks = [];
+    option.series?.forEach((series, seriesIndex) => {
+      if (series.silent) return;
+      series.data.forEach(({ studentIds }, dataIndex) => {
+        if (studentIds?.length) marks.push({ ids: studentIds, seriesIndex, dataIndex });
+      });
+    });
+    // Preserve the series and data IDs during metric/selection updates so the
+    // bars interpolate in place. Only a new coordinate system needs a reset.
+    chartInstance.setOption({
+      animation: motion,
+      animationDuration: 430, animationEasing: 'cubicOut',
+      animationDurationUpdate: 320, animationEasingUpdate: 'cubicInOut',
+      stateAnimation: { duration: motion ? 150 : 0 },
+      textStyle: { fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif' },
+      ...option,
+    }, { notMerge: changed });
+    if (changed) {
+      chartDom.getAnimations().forEach(animation => animation.cancel());
+      if (layoutKey && motion) {
+        chartDom.animate([{ opacity: .35, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 270, easing: 'ease-out' });
+      }
+    }
+    layoutKey = key;
+  }
+
+  function empty(message) {
+    display({ title: { text: message, left: 'center', top: 'center', textStyle: { color: '#647883' } } }, 'empty');
+  }
+
   function refreshGroupingOrMode() {
     activeCellKey = null;
-    if (lastView?.selectionSource === "comparison" && callbacks.onClearSelection) {
+    // The old cell/group loses its meaning here, but its students can still
+    // be followed in the new view as an ordinary fixed selection.
+    if (lastView?.selectionSource === "comparison" && lastView.selectedIds.size && callbacks.onKeepSelection) {
+      callbacks.onKeepSelection([...lastView.selectedIds]);
+    } else if (lastView?.selectionSource === "comparison" && callbacks.onClearSelection) {
       callbacks.onClearSelection();
     } else if (lastView) {
       renderLogic(lastView);
@@ -105,81 +182,77 @@ export function createComparisonView(container, callbacks) {
       if (currentMode === mode) return;
       setMode(mode);
       refreshGroupingOrMode();
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        chartDom.getAnimations().forEach(animation => animation.cancel());
-        chartDom.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
-      }
     };
   });
 
-function renderLogic(view) {
-  lastView = view;
-  const { metric, comparisonMetric, classId, communityId } = view;
-  heading.textContent = currentMode === "matrix" ? "指标反转总览" : "班级偏差对比";
-  grouping.parentElement.hidden = currentMode !== "crossCommunity" || !classId;
-
-  let chartNodes;
-  if (currentMode === "class") {
-    // 全班对比：全部原始数据，画出所有班级
-    chartNodes = view.dataset.nodes;
-  } else if (currentMode === "community") {
-    // 社区编号属于各自的班级。选中某个社区后仍保留该班的其他社区用于对比。
-    chartNodes = classId ? view.dataset.nodes.filter(n => n.classId === classId) : [];
-  }else{
-    // matrix矩阵：正常使用已经过滤完的 view.nodes（classId+communityId同时生效）
-    chartNodes = view.nodes;
-  }
-
-  if (view.selectionSource !== "comparison") {
-    activeCellKey = null;
-  }
-
-  const classText = classId ? `班级 ${classId}` : "全部班级";
-  const commText = communityId ? `社区 ${communityId.split(":").pop()}` : "全部社区";
-  const scopeText = `${classText} / ${commText}`;
-
-  if (!chartInstance) {
+  function bindChart() {
     chartInstance = echarts.init(chartDom);
-    chartInstance.getZr().on("click", onGridClick);
-    chartInstance.on("click", "xAxis", ({ targetType, value }) => {
-      if (currentMode !== "crossCommunity" || targetType !== "axisLabel") return;
-      const group = chartInstance.getOption().series[0]?.data.find(item => item.name === value);
+    chartInstance.getZr().on('click', onGridClick);
+    const groupForAxis = ({ targetType, value }) => {
+      if (currentMode !== 'crossCommunity' || targetType !== 'axisLabel') return null;
+      return chartInstance.getOption().series[0]?.data.find(group => group.name === value);
+    };
+    // The same cell can be under the cursor after a scroll or a class change.
+    // The preview controller deduplicates repeated references to its student list.
+    chartInstance.on('mousemove', params => {
+      const event = params.event?.event;
+      if (event?.pointerType === 'touch' || event?.zrByTouch) return;
+      publish((groupForAxis(params) || params.data)?.studentIds || null);
+    });
+    chartInstance.on('mouseout', () => publish(null));
+    chartInstance.getZr().on('globalout', () => publish(null));
+    chartInstance.on('click', 'xAxis', params => {
+      const group = groupForAxis(params);
       if (group) callbacks.onStudentsSelect(group.studentIds);
     });
   }
 
-  if (currentMode === "class") {
-    hint.textContent = `点击柱子可下钻到对应班级，并联动上方图表。当前范围：${scopeText}`;
-    drawBarChart(chartNodes, "classId", metric, "班级", false, classId);
-  } else if (currentMode === "community") {
-    if (chartNodes.length === 0) {
-      const title = classId ? "当前班级没有学生数据" : "请先选择一个班级";
-      hint.textContent = classId ? title : "在上方班级筛选器选择一个班级，即可查看该班的社区对比。";
-      chartInstance.clear();
-      chartInstance.setOption({ title: { text: title, left: 'center', top: 'center', textStyle: { color: '#889' } } });
-      return;
+  function renderLogic(view, resizing = false) {
+    if (!resizing) publish(null);
+    preview([]);
+    lastView = view;
+    const { metric, comparisonMetric, classId, communityId } = view;
+    heading.textContent = {
+      class: '班级偏差对比', community: '社区偏差对比', matrix: '指标反转总览', crossCommunity: '跨社区联系与反转率',
+    }[currentMode];
+    grouping.parentElement.hidden = currentMode !== 'crossCommunity' || !classId;
+    if (view.selectionSource !== 'comparison') activeCellKey = null;
+
+    const classText = classId ? `班级 ${classId}` : '全部班级';
+    const commText = communityId ? `社区 ${communityId.split(':').at(-1)}` : '全部社区';
+    const scopeText = `${classText} / ${commText}`;
+    if (!chartInstance) bindChart();
+
+    // Keep all other groups visible when drilling into a class or community.
+    // The matrix and cross-community chart instead use the filtered scope.
+    if (currentMode === 'class') {
+      drawBarChart(view.dataset.nodes, metric, '班级', false, classId, scopeText);
+    } else if (currentMode === 'community') {
+      const classmates = view.dataset.nodes.filter(n => n.classId === classId);
+      if (!classmates.length) {
+        const title = classId ? '当前班级没有学生数据' : '请先选择一个班级';
+        hint.textContent = classId ? title : '在上方班级筛选器选择一个班级，即可查看该班的社区对比。';
+        empty(title);
+        return;
+      }
+      drawBarChart(classmates, metric, '社区', true, communityId?.split(':').at(-1) ?? null, scopeText);
+    } else if (currentMode === 'matrix') {
+      if (!view.nodes.length) {
+        hint.textContent = `当前筛选无有效学生。当前范围 · ${scopeText}`;
+        empty('无数据');
+        return;
+      }
+      const centerHint = view.threshold > 1
+        ? `「未达阈值」表示偏差绝对值小于 ${view.threshold} 档。`
+        : '「一致」表示偏差为 0。';
+      const { count, eligibleCount } = view.reversal;
+      const rate = eligibleCount ? `（${percentFormat.format(count / eligibleCount)}）` : '';
+      hint.textContent = `${scopeText} · 阈值 ${view.threshold} 档 · 反转 ${count}/${eligibleCount} 人${rate}。${centerHint}悬停预览，点击格子选人。`;
+      drawMatrix(view.nodes, metric, comparisonMetric, view.threshold, eligibleCount, view.selectedIds);
+    } else if (currentMode === 'crossCommunity') {
+      drawCrossCommunityChart(view, scopeText);
     }
-    hint.textContent = `点击柱子可筛选对应社区；全部社区保留展示，选中项高亮淡化其余。当前范围：${scopeText}`;
-    const currentCommNum = communityId ? communityId.split(":").pop() : null;
-    drawBarChart(chartNodes, "communityId", metric, "社区", true, currentCommNum);
-  } else if (currentMode === "matrix") {
-    if (chartNodes.length === 0) {
-      hint.textContent = `当前筛选无有效学生。当前范围：${scopeText}`;
-      chartInstance.clear();
-      chartInstance.setOption({ title: { text: '无数据', left: 'center', top: 'center', textStyle: { color: '#889' } } });
-      return;
-    }
-    const centerHint = view.threshold > 1
-      ? `「未达阈值」表示偏差绝对值小于 ${view.threshold} 档。`
-      : "「一致」表示偏差为 0。";
-    const { count, eligibleCount } = view.reversal;
-    const rate = eligibleCount ? `（${percentFormat.format(count / eligibleCount)}）` : "";
-    hint.textContent = `${scopeText} · 阈值 ${view.threshold} 档 · 反转 ${count}/${eligibleCount} 人${rate}。${centerHint}点击格子高亮学生。`;
-    drawMatrix(chartNodes, metric, comparisonMetric, view.threshold, eligibleCount, view.selectedIds);
-  } else if (currentMode === "crossCommunity") {
-    drawCrossCommunityChart(view, scopeText);
   }
-}
 
   function onGridClick(event) {
     const option = chartInstance.getOption();
@@ -205,174 +278,168 @@ function renderLogic(view) {
     }
   }
 
-  // 画柱状图（班级/社区通用）
-  function drawBarChart(nodes, groupKey, metric, labelPrefix, isCommunity = false, activeId = null) {
-    const stats = {};
-    nodes.forEach(node => {
-      let key = node[groupKey];
-      if (!key) return;
-      if (isCommunity) key = key.split(":").pop(); 
+  function drawBarChart(nodes, metric, labelPrefix, isCommunity, activeId, scopeText) {
+    const { selectedIds } = lastView;
+    const stats = new Map();
+    for (const node of nodes) {
+      const key = isCommunity ? node.communityId.split(':').at(-1) : node.classId;
+      if (!stats.has(key)) {
+        stats.set(key, { key, over: [], equal: [], under: [], valid: 0, selected: 0, selectedMissing: 0 });
+      }
+      const group = stats.get(key);
+      const category = gapCategory(node.gaps[metric]);
+      if (category !== 'missing') {
+        group.valid++;
+        group[category].push(node.id);
+      }
+      if (selectedIds.has(node.id)) {
+        group.selected++;
+        if (category === 'missing') group.selectedMissing++;
+      }
+    }
 
-      if (!stats[key]) stats[key] = { over: 0, equal: 0, under: 0 };
-      const cat = gapCategory(node.gaps[metric]);
-      if (cat !== "missing") stats[key][cat]++;
-    });
-
-    const categories = Object.keys(stats).sort((a,b) => a.localeCompare(b, undefined, {numeric: true}));
-    const totals = categories.map(key => stats[key].over + stats[key].equal + stats[key].under);
-    
-    const colorOver = '#e78a6b';  // 柔和橘红
-    const colorEqual = '#b0c4c9'; // 柔和灰蓝
-    const colorUnder = '#5fa5d9'; // 柔和天蓝
-
-    // 【新增】一个内部函数，用来生成带有高亮/淡化效果的数据项
-    const buildSeriesData = (key) => {
-      return categories.map((c, index) => {
-        // 判断当前项是不是选中的那一项
-        const isActive = activeId !== null && String(c) === String(activeId);
-        
-        // 如果当前有选中项（activeId !== null），且这一项不是选中的，则半透明
-        const opacity = activeId === null ? 1 : (isActive ? 1 : 0.45);
-
-        const count = stats[c][key];
-        const total = totals[index];
+    const groups = [...stats.values()].sort((a, b) => Number(a.key) - Number(b.key));
+    const missing = groups.reduce((n, group) => n + group.selectedMissing, 0);
+    const order = selectedIds.size ? '有效人数、已选人数' : '有效人数';
+    const note = missing ? `已选学生中有 ${missing} 人缺少评分，不计入柱高。` : '';
+    hint.textContent = `${scopeText} · 悬停色段预览，点击柱子切换${labelPrefix}。柱下依次为${labelPrefix}、${order}。${note}`;
+    const palette = { over: '#e78a6b', equal: '#b0c4c9', under: '#5fa5d9' };
+    const series = Object.entries(palette).map(([key, color]) => ({
+      id: key, name: CATEGORY_LABELS[key], type: 'bar', stack: 'total', barMaxWidth: 38,
+      itemStyle: { color }, emphasis: linkedEmphasis,
+      data: groups.map(group => {
+        const studentIds = group[key];
+        const selectedCount = studentIds.filter(id => selectedIds.has(id)).length;
+        const active = group.key === activeId;
+        const muted = activeId !== null && !active;
         return {
-          value: total ? count / total : 0,
-          count,
-          total,
-          itemStyle: { 
-            opacity,
-            shadowBlur: isActive ? 6 : 0,
-            shadowColor: 'rgba(0, 0, 0, 0.1)',
-            shadowOffsetY: isActive ? 2 : 0
-          }  
+          id: group.key,
+          value: group.valid ? studentIds.length / group.valid : 0,
+          studentIds, selectedCount,
+          itemStyle: {
+            opacity: muted ? .42 : selectedIds.size && !group.selected ? .65 : 1,
+            borderWidth: selectedCount ? 1.5 : 0, borderColor: ACTIVE_CELL_OUTLINE,
+            borderRadius: key === 'under' ? [4, 4, 0, 0] : 0,
+          },
         };
-      });
-    };
+      }),
+    }));
 
     const option = {
-      animation: false,          // 全局关闭
-      animationDuration: 0,      // 初始渲染时长设 0
-      animationDurationUpdate: 0,// 更新时长设 0
-      animationEasing: 'linear',
-      animationEasingUpdate: 'linear',  
-      textStyle: { fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif' },
-      // 【改进点2】图例放到右上角，给下方柱子留出空间
-      legend: { 
-        top: 0, 
-        right: 10, 
-        icon: 'circle',
-        itemWidth: 10, 
-        itemHeight: 10,
-        textStyle: { color: '#4c6370', fontSize: 12 }
+      legend: {
+        top: 0, right: 6, icon: 'circle', itemWidth: 10, itemHeight: 10,
+        textStyle: { color: '#4c6370', fontSize: 12 },
       },
-      tooltip: { 
+      tooltip: {
         ...tooltipAppearance,
-        trigger: 'axis', 
-        axisPointer: { type: 'shadow' },
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(22, 88, 111, .05)' } },
         formatter(items) {
-          if (!items.length) return "";
-          const { name, data: { total } } = items[0];
-          const header = `${escapeHtml(name)} · 有效 ${total} 人`;
-          if (!total) return header;
-          return [header, ...items.map(({ marker, seriesName, data }) =>
-            `${marker}${escapeHtml(seriesName)} ${data.count} 人（${percentFormat.format(data.value)}）`,
-          )].join("<br>");
+          if (!items.length) return '';
+          const group = groups[items[0].dataIndex];
+          const header = `${escapeHtml(items[0].name)} · 有效 ${group.valid} 人`;
+          const lines = [header];
+          if (selectedIds.size) {
+            const missing = group.selectedMissing ? `，其中 ${group.selectedMissing} 人缺少评分` : '';
+            lines.push(`已选 ${group.selected} 人${missing}`);
+          }
+          if (group.valid) {
+            for (const { marker, seriesName, data } of items) {
+              const selected = data.selectedCount ? ` · 已选 ${data.selectedCount}` : '';
+              lines.push(`${marker}${escapeHtml(seriesName)} ${data.studentIds.length} 人（${percentFormat.format(data.value)}）${selected}`);
+            }
+          }
+          return lines.join('<br>');
         },
       },
-      grid: { left: '8%', right: '10%', bottom: '5%', top: '15%', containLabel: true },
-      xAxis: { 
-        type: 'category', 
-        data: categories.map(c => `${labelPrefix} ${c}`),
+      grid: { left: 52, right: 16, bottom: 70, top: 37 },
+      xAxis: {
+        type: 'category', data: groups.map(g => `${labelPrefix} ${g.key}`),
         axisLine: { lineStyle: { color: '#d4dfe2' } },
-        axisLabel: { margin: 10,
-            formatter: (label, index) => `${label}\n有效 ${totals[index]} 人`,
-            fontWeight: (value, index) => (activeId !== null && String(categories[index]) === String(activeId)) ? 'bold' : 'normal',
-            color: (value, index) => (activeId !== null && String(categories[index]) === String(activeId)) ? '#162d40' : '#4c6370'
-         } 
+        axisTick: { show: false },
+        axisLabel: {
+          margin: 9, interval: 0,
+          rich: {
+            active: { color: '#16324f', fontWeight: 700, lineHeight: 18 },
+            name: { color: '#40576a', lineHeight: 18 },
+            total: { color: '#5d7380', fontSize: 11, lineHeight: 17 },
+            selected: selectedBadge, short: { ...selectedBadge, padding: [2, 2] },
+          },
+          formatter(label, index) {
+            const group = groups[index];
+            const narrow = chartInstance.getWidth() - 68 < groups.length * 65;
+            const title = group.key === activeId ? 'active' : 'name';
+            const name = narrow ? group.key : label;
+            const sample = narrow ? group.valid : `有效 ${group.valid} 人`;
+            const badge = !group.selected ? '' : narrow
+              ? `\n{short|${group.selected}}` : `\n{selected|已选 ${group.selected}}`;
+            return `{${title}|${name}}\n{total|${sample}}${badge}`;
+          },
+        },
       },
-      yAxis: percentageAxis("偏差比例"),
-      series: [
-        { 
-          name: CATEGORY_LABELS['over'], 
-          type: 'bar', 
-          stack: 'total', 
-          // 限制柱子最大宽度，避免太胖或太挤，并在最顶层加圆角
-          barMaxWidth: 36,
-          itemStyle: { color: colorOver }, 
-          data: buildSeriesData('over'),
-        },
-        { 
-          name: CATEGORY_LABELS['equal'], 
-          type: 'bar', 
-          stack: 'total', 
-          itemStyle: { color: colorEqual }, 
-          data: buildSeriesData('equal'),
-        },
-        { 
-          name: CATEGORY_LABELS['under'], 
-          type: 'bar', 
-          stack: 'total', 
-          // 给最底部的蓝色柱加圆角（视觉上更温润）
-          itemStyle: { color: colorUnder, borderRadius: [4, 4, 0, 0] }, 
-          data: buildSeriesData('under'),
-        }
-      ]
+      yAxis: percentageAxis('偏差比例'),
+      series,
     };
-    chartInstance.clear(); 
-    chartInstance.setOption(option);
+    display(option, isCommunity ? `community:${lastView.classId}` : 'class');
   }
 
   function drawCrossCommunityChart(view, scopeText) {
-    chartInstance.clear();
     if (!view.classId) {
       hint.textContent = "选择一个班级后，可按跨社区邻居分组比较反转率。";
-      chartInstance.setOption({
-        title: { text: "请先选择一个班级", left: "center", top: "center", textStyle: { color: "#889" } },
-      });
+      empty("请先选择一个班级");
       return;
     }
 
     const groups = grouping.value === "share"
       ? groupCrossCommunityReversals(view, "share")
       : view.crossCommunityGroups;
-    const data = groups.map(group => ({
-      ...group,
-      value: group.total ? group.studentIds.length / group.total : null,
-    }));
+    const data = groups.map(group => {
+      const selected = group.studentIds.filter(id => view.selectedIds.has(id)).length;
+      return {
+        ...group, selected, id: group.name,
+        value: group.total ? group.studentIds.length / group.total : null,
+        itemStyle: { borderColor: ACTIVE_CELL_OUTLINE, borderWidth: selected ? 2 : 0 },
+      };
+    });
     const formatGroup = group => group.total
       ? `${group.studentIds.length}/${group.total} 人（${percentFormat.format(group.value)}）`
       : "无有效样本";
     const shareNote = grouping.value === "share" ? "占比按班内全部不同邻居计算，50% 归入中间组。" : "";
     hint.textContent = `${scopeText} · ${METRICS[view.metric]}对照${METRICS[view.comparisonMetric]} · 阈值 ${view.threshold} 档。${shareNote}分母为两项偏差均有效且有邻居的学生。点选组名或对应图列可高亮该组反转者。`;
-    chartInstance.setOption({
-      animation: false,
-      grid: { left: "8%", right: "10%", bottom: "8%", top: "16%", containLabel: true },
+    display({
+      grid: { left: 52, right: 16, bottom: 68, top: 35 },
       xAxis: {
         type: "category",
         data: groups.map(group => group.name),
         triggerEvent: true,
         axisLabel: {
           interval: 0,
+          rich: { selected: selectedBadge },
+          lineHeight: 17,
           formatter(name, index) {
-            const group = groups[index];
-            return name + "\n" + (group.total ? `${group.studentIds.length}/${group.total} 人` : "无有效样本");
+            const group = data[index];
+            const badge = group.selected ? `\n{selected|已选 ${group.selected}}` : '';
+            const label = chartInstance.getWidth() < 350 ? name.replace(' ', '') : name;
+            return label + "\n" + (group.total ? `${group.studentIds.length}/${group.total} 人` : "无有效样本") + badge;
           },
         },
       },
       yAxis: percentageAxis("反转率"),
-      tooltip: { ...tooltipAppearance, formatter: ({ data: group }) => `${group.name}<br>${formatGroup(group)}` },
+      tooltip: { ...tooltipAppearance, formatter: ({ data: group }) =>
+        `${group.name}<br>${formatGroup(group)}` + (group.selected ? `<br>反转者中已选 ${group.selected} 人` : '') },
       series: [{
-        type: "bar",
+        id: 'cross-reversals', type: "bar",
         barMaxWidth: 64,
-        itemStyle: { color: "#126c64" },
+        itemStyle: { color: "#177c74", borderRadius: [5, 5, 0, 0] },
+        emphasis: linkedEmphasis,
         label: { show: true, position: "top", formatter: ({ data: group }) => group.total ? percentFormat.format(group.value) : "" },
         data,
       }],
-    });
+    }, 'crossCommunity:' + grouping.value);
   }
 
   function drawMatrix(nodes, metric, comparisonMetric, threshold, eligibleCount, selectedIds) {
+    const compact = chartDom.clientHeight < 285;
     const centerLabel = threshold > 1 ? "未达阈值" : CATEGORY_LABELS.equal;
     const catLabels = [CATEGORY_LABELS.over, centerLabel, CATEGORY_LABELS.under];
     const cells = transitionCells(nodes, metric, comparisonMetric, threshold);
@@ -386,6 +453,7 @@ function renderLogic(view) {
       const palette = isReversal ? ['#eef8f5', '#a7d9ce'] : ['#f5f7f8', '#d7e5e7'];
       return {
         ...cell,
+        id: `tile-${row}-${col}`,
         isReversal,
         isActive,
         selectedCount,
@@ -394,12 +462,15 @@ function renderLogic(view) {
     });
 
     const option = {
-      animation: false,
-      textStyle: { fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif' },
       tooltip: {
         ...tooltipAppearance,
         confine: true,
-        position: 'top',
+        position([x, y], params, dom, rect, { viewSize, contentSize }) {
+          const [width, height] = viewSize;
+          const [w, h] = contentSize;
+          const left = x < width / 2 ? width - w - 6 : 6;
+          return [left, Math.max(0, Math.min(height - h, y - h / 2))];
+        },
         formatter: ({ value: [col, row, count], data }) => {
           const share = eligibleCount ? percentFormat.format(count / eligibleCount) : '—';
           const transition = `主指标${catLabels[row]} → 对照指标${catLabels[col]}`;
@@ -409,28 +480,29 @@ function renderLogic(view) {
         },
       },
       aria: { enabled: true, label: { description: hint.textContent } },
-      grid: { left: '17%', right: '12%', top: 40, bottom: 67 },
+      grid: { ...matrixMargins(chartInstance.getWidth()), top: compact ? 25 : 40, bottom: compact ? 44 : 67 },
       xAxis: { 
         type: 'category', 
         data: catLabels, 
         name: `对照 (${METRICS[comparisonMetric]})`, 
         nameLocation: 'middle',
-        nameGap: 35,
+        nameGap: compact ? 26 : 35,
         position: 'bottom',
         nameTextStyle: { color: '#162d40', fontWeight: 600, fontSize: 13 },
         axisLine: { lineStyle: { color: '#d4dfe2' } },
-        axisLabel: { color: '#162d40', fontWeight: 600, margin: 10 }
+        axisLabel: { color: '#162d40', fontWeight: 600, margin: 10, interval: 0 }
       },
       yAxis: { 
         type: 'category', 
         data: catLabels, 
         name: `主指标 (${METRICS[metric]})`,
-        nameTextStyle: { color: '#162d40', fontWeight: 600, fontSize: 13, padding: [0, 0, 10, 0] },
+        nameGap: compact ? 8 : 15,
+        nameTextStyle: { color: '#162d40', fontWeight: 600, align: 'left', fontSize: 13, padding: [0, 0, compact ? 0 : 10, 0] },
         axisLine: { lineStyle: { color: '#d4dfe2' } },
         axisLabel: { color: '#162d40', fontWeight: 600 }
       },
       series: [{
-        name: '转移人数',
+        id: 'transition-cells', name: '转移人数',
         type: 'heatmap',
         data: tiles,
         itemStyle: { borderColor: '#fff', borderWidth: 3 },
@@ -439,15 +511,15 @@ function renderLogic(view) {
           formatter: ({ value, data }) => {
             const caption = data.isActive ? `已选 ${data.selectedCount}` : data.isReversal ? '反转' : '';
             const count = `{${value[2] ? 'count' : 'zero'}|${value[2]}}`;
-            return caption ? `${count}\n{caption|${caption}}` : count;
+            return caption ? `${count}${compact ? '   ' : '\n'}{caption|${caption}}` : count;
           },
           rich: {
-            count: { color: '#162d40', fontSize: 22, fontWeight: 700, lineHeight: 26 },
+            count: { color: '#162d40', fontSize: compact ? 17 : 22, fontWeight: 700, lineHeight: compact ? 20 : 26 },
             zero: { color: '#5f7480', fontSize: 18, fontWeight: 550, lineHeight: 24 },
             caption: { color: REVERSAL_OUTLINE, fontSize: 11, fontWeight: 650, lineHeight: 17 },
           },
         },
-        emphasis: { itemStyle: { shadowBlur: 8, shadowColor: 'rgba(22, 45, 64, 0.2)' } },
+        emphasis: { itemStyle: { ...linkedEmphasis.itemStyle, borderWidth: 4 } },
       }, {
         id: 'matrix-outlines',
         type: 'custom',
@@ -455,24 +527,30 @@ function renderLogic(view) {
         renderItem: matrixOutline,
         encode: { x: 0, y: 1 },
         data: tiles.filter(tile => tile.isReversal || tile.isActive)
-          .map(({ value: [col, row], isActive }) => [col, row, Number(isActive)]),
+          .map(({ id, value: [col, row], isActive }) => ({ id, value: [col, row, Number(isActive)] })),
         silent: true,
         tooltip: { show: false },
         z: 5,
       }],
     };
-    chartInstance.clear();
-    chartInstance.setOption(option);
+    display(option);
   }
 
   const observer = new ResizeObserver(() => {
-    if (!chartInstance || !container.clientWidth) return;
+    if (!chartInstance || !chartDom.clientWidth) return;
+    if (chartInstance.getWidth() === chartDom.clientWidth && chartInstance.getHeight() === chartDom.clientHeight) return;
+    // Resizing changes pixel coordinates, not which students are previewed.
+    const activePreview = linkedIds;
+    preview([]);
     chartInstance.dispatchAction({ type: "hideTip" });
     chartInstance.resize();
+    if (layoutKey === 'matrix' && lastView) renderLogic(lastView, true);
+    if (activePreview.length) preview(activePreview);
   });
-  observer.observe(container);
+  observer.observe(chartDom);
 
   return {
+    preview,
     setMode,
     getMode: () => ({ mode: currentMode, crossGrouping: grouping.value, cellKey: activeCellKey }),
     render(view) { renderLogic(view); }

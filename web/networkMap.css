@@ -1,0 +1,45 @@
+.network-map {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  z-index: 2;
+  width: clamp(88px, 22%, 114px);
+  padding: 2px;
+  pointer-events: none;
+  user-select: none;
+  background: rgb(255 255 255 / 93%);
+  border: 1px solid #c4dadd;
+  border-radius: 9px;
+  box-shadow: 0 3px 12px rgb(22 52 76 / 10%);
+}
+.chart:has(.brush-layer:not([hidden])) .network-map { visibility: hidden; }
+.network-map svg { width: 100%; display: block; }
+.network-map-home { fill: #f0f6f7; stroke: #c4d7dc; }
+.network-map-window { fill: #23bdb82b; stroke: #078c86; stroke-width: 1.6; }
+.network-map path { fill: none; stroke-linecap: round; }
+.network-map-dots { stroke: #88a5b2; stroke-width: 2.8; }
+.network-map-selected { stroke: #112e4b; stroke-width: 5; }
+.network-map > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 4px;
+  color: #415d6a;
+  font-size: .72rem;
+  font-weight: 600;
+}
+.network-map button {
+  pointer-events: auto;
+  background: #e4f3f2;
+  color: var(--accent-ink);
+  border: 0;
+  border-radius: 5px;
+  min-width: 36px;
+  min-height: 24px;
+  padding: 2px 5px;
+  font-size: .73rem;
+}
+.network-map button:enabled:hover { color: white; background: var(--accent-ink); }
+@media (pointer: coarse) {
+  .network-map button { min-width: 40px; min-height: 32px; }
+}

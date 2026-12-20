@@ -374,7 +374,7 @@ export function mountAtlas({ copy, art, dataset, actions }) {
     actions.cue(7.5, () => inspect({ group: example.group }));
     actions.cue(9, () => inspect(example));
   }
-  return next => {
+  function cleanup(next) {
     cancelAnimationFrame(request);
     visibility.disconnect();
     resizeObserver.disconnect();
@@ -383,5 +383,11 @@ export function mountAtlas({ copy, art, dataset, actions }) {
     const rect = canvas.getBoundingClientRect();
     return new Map(atlas.points.filter(p => p.group === example.group)
       .map(p => [p.node.id, new DOMPoint(rect.left + p.px, rect.top + p.py)]));
+  }
+  cleanup.anchors = () => {
+    const rect = canvas.getBoundingClientRect();
+    return new Map(atlas.points.map(p => [p.node.id,
+      { x: rect.left + p.px, y: rect.top + p.py, color: colors[p.category] }]));
   };
+  return cleanup;
 }

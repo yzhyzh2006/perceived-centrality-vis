@@ -11,104 +11,207 @@ const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFracti
 // The matrix counts from the bottom up. Draw the same groups from the top down.
 const topDown = [2, 1, 0];
 
-function layoutFlows(cells, totals, width, height) {
-  const margin = width < 460 ? 70 : 84;
-  const gap = Math.min(40, height * 0.084);
-  const scale = (height - 74 - gap * 2) / Math.max(1, totals);
-  const sides = [0, 1].map(side => {
-    let y = 52;
-    return topDown.map(category => {
-      const related = cells.filter(cell => cell.value[1 - side] === category);
-      const ids = related.flatMap(cell => cell.studentIds);
-      const group = { side, category, ids, y, size: ids.length * scale, offset: y };
-      y += group.size + gap;
-      return group;
-    });
-  });
-
-  const bands = [];
-  for (const start of sides[0]) {
-    for (const end of sides[1]) {
-      const cellKey = `${start.category}-${end.category}`;
-      const ids = cells[start.category * 3 + end.category].studentIds;
-      if (!ids.length) continue;
-      const size = ids.length * scale;
-      const from = start.offset + size / 2;
-      const to = end.offset + size / 2;
-      const mid = width / 2;
-      const path = `M ${margin} ${from} C ${mid} ${from} ${mid} ${to} ${width - margin} ${to}`;
-      const flips = Math.abs(start.category - end.category) === 2;
-      bands.push({ start, end, ids, cellKey, path, size, flips, from, to });
-      start.offset += size;
-      end.offset += size;
-    }
-  }
-  return { bands, sides, margin };
+// Every ribbon spans a cubic Bézier with horizontal tangents at both ends.
+// The count labels, arrowheads and departing students use that same curve.
+function pointOnBand({ x0, x1, from, to }, t) {
+  return {
+    x: x0 + (x1 - x0) * (1.5 * t * (1 - t) + t ** 3),
+    y: from + (to - from) * t * t * (3 - 2 * t),
+  };
 }
 
-function drawChart(svg, cells, eligibleCount, labels, metrics) {
-  const { clientWidth: width, clientHeight: height } = svg;
-  if (!width || !height) return [];
-  const { bands, sides, margin } = layoutFlows(cells, eligibleCount, width, height);
+function placeRibbon(band) {
+  const { x0, x1, from, to, size, element } = band;
+  const [strip, hit, current, arrow, caps, label] = element.children;
+  const mid = (x0 + x1) / 2;
+  const line = `M${x0} ${from} C${mid} ${from} ${mid} ${to} ${x1} ${to}`;
+  // Keep the vertical width proportional even on the steepest curves.
+  const top = from - size / 2, bottom = from + size / 2;
+  const topEnd = to - size / 2, bottomEnd = to + size / 2;
+  strip.setAttribute('d', `M${x0} ${top} C${mid} ${top} ${mid} ${topEnd} ${x1} ${topEnd}
+    L${x1} ${bottomEnd} C${mid} ${bottomEnd} ${mid} ${bottom} ${x0} ${bottom} Z`);
+  hit.setAttribute('d', line);
+  current.setAttribute('d', line);
+  caps.setAttribute('d', `M${x0} ${top}V${bottom} M${x1} ${topEnd}V${bottomEnd}`);
+  const tip = pointOnBand(band, .81);
+  const ahead = pointOnBand(band, .811);
+  const angle = Math.atan2(ahead.y - tip.y, ahead.x - tip.x) * 180 / Math.PI;
+  arrow.setAttribute('transform', `translate(${tip.x} ${tip.y}) rotate(${angle})`);
+  if (label) {
+    const center = pointOnBand(band, .2);
+    label.setAttribute('transform', `translate(${center.x} ${center.y})`);
+  }
+}
+
+function createFlowChart(svg) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const sides = [0, 1].map(side => [0, 1, 2].map(category => ({ side, category })));
+  // Keep all nine cells, including empty ones. Their fixed stacking order
+  // gives a shrinking or newly appearing ribbon a meaningful zero-width edge.
+  const bands = topDown.flatMap(a => topDown.map(b => ({
+    start: sides[0][a], end: sides[1][b], cellKey: `${a}-${b}`, index: a * 3 + b,
+    flips: Math.abs(a - b) === 2,
+  })));
   const options = [];
-  function button(item, content) {
-    const index = options.push(item) - 1;
-    const description = `${item.title}，${item.ids.length} 人`;
-    return `<g role="button" tabindex="0" aria-label="${description}" aria-pressed="false" data-flow="${index}">${content}</g>`;
+  function group(item, content) {
+    const i = options.push(item) - 1;
+    return `<g data-flow="${i}">${content}</g>`;
   }
-
-  // Keep each vertical cross-section proportional to the number of students,
-  // even where the curves bend sharply.
-  function strip({ from, to, size }) {
-    const x0 = margin, x1 = width - margin, mid = width / 2;
-    const top = from - size / 2, bottom = from + size / 2;
-    const topEnd = to - size / 2, bottomEnd = to + size / 2;
-    return `M${x0} ${top} C${mid} ${top} ${mid} ${topEnd} ${x1} ${topEnd}
-            L${x1} ${bottomEnd} C${mid} ${bottomEnd} ${mid} ${bottom} ${x0} ${bottom} Z`;
-  }
-  const ribbons = bands.sort((a, b) => Number(a.flips) - Number(b.flips)).map(band => {
-    const { start, end, ids, flips, path, from, to } = band;
+  const ribbons = [...bands].sort((a, b) => a.flips - b.flips).map(band => {
+    const { start, flips } = band;
     const color = colors[start.category];
-    const item = { ...band, title: `${labels[start.category]} → ${labels[end.category]}` };
     const fill = flips ? `url(#ribbon-${start.category})` : color;
-    let content = `<path class="flow-band${flips ? ' is-reversal' : ''}" d="${strip(band)}" fill="${fill}"/>`;
-    if (band.size < 10) content += `<path d="${path}" fill="none" stroke="transparent" stroke-width="10"/>`;
-    if (flips) {
-      // Place the counts on the source side of the crossing, on the curve.
-      const labelX = margin + (width - 2 * margin) * 0.248;
-      const labelY = from + (to - from) * 0.104;
-      content += `<path class="flow-current" d="${path}" pathLength="100" fill="none"/>
-        <g transform="translate(${labelX} ${labelY})">
-          <rect x="-23" y="-12" width="46" height="24" rx="6" fill="#0c1d31" stroke="${color}"/>
-          <text class="flow-count" fill="${color}" y="4" text-anchor="middle">${ids.length} 人</text>
-        </g>`;
-    }
-    return button(item, content);
+    const label = flips ? `<g class="flow-badge">
+      <rect x="-23" y="-12" width="46" height="24" rx="6" fill="#0c1d31" stroke="${color}"/>
+      <text class="flow-count" fill="${color}" y="4" text-anchor="middle"></text>
+    </g>` : '';
+    return group(band, `<path class="flow-band${flips ? ' is-reversal' : ''}" fill="${fill}"/>
+      <path fill="none" stroke="transparent" stroke-width="10"/>
+      <path class="flow-current" pathLength="100" fill="none"/>
+      <path class="flow-arrow" d="M-5 -4L0 0L-5 4"/>
+      <path class="flow-caps"/>${label}`);
   });
-  const nodes = sides.flat().map(group => {
-    const { side, category, ids, y, size } = group;
-    const x = side ? width - margin : margin;
-    const inset = width < 460 ? 9 : 14;
-    const label = side ? x + inset : x - inset;
-    const middle = y + size / 2;
-    const categoryName = labels[category];
-    const text = `<rect x="${x - 3}" y="${y}" width="6" height="${size}" rx="3" fill="${colors[category]}"/>
-      <rect x="${side ? x - 5 : 0}" y="${middle - 21}" width="${margin + 5}" height="42" fill="transparent"/>
-      <text x="${label}" text-anchor="${side ? 'start' : 'end'}" y="${middle - 4}" fill="${colors[category]}">${categoryName}
-        <tspan x="${label}" dy="20" class="flow-total">${ids.length} 人</tspan>
-      </text>`;
-    if (!ids.length) return text;
-    return button({ ...group, title: `${metrics[side]} · ${categoryName}` }, text);
+  const nodes = sides.flat().map(node => {
+    const { side, category } = node;
+    return group(node, `<rect class="flow-rail" x="-3" width="6" rx="3" fill="${colors[category]}"/>
+      <g>
+        <rect y="-21" height="42" fill="transparent"/>
+        <text y="-4" text-anchor="${side ? 'start' : 'end'}" fill="${colors[category]}"><tspan></tspan><tspan dy="20" class="flow-total"></tspan></text>
+      </g>`);
   });
-
   svg.innerHTML = `<defs>${[0, 2].map(from => `
     <linearGradient id="ribbon-${from}" x1="0" x2="1" y1="0" y2="0">
       <stop stop-color="${colors[from]}"/><stop offset="1" stop-color="${colors[2 - from]}"/>
     </linearGradient>`).join('')}</defs>
-    <text x="${width < 360 ? 0 : margin - 2}" y="23" class="flow-heading">${metrics[0]}</text>
-    <text x="${width < 360 ? width : width - margin + 2}" y="23" text-anchor="end" class="flow-heading">${metrics[1]}</text>
+    <text y="23" class="flow-heading"></text>
+    <text y="23" text-anchor="end" class="flow-heading"></text>
     ${ribbons.join('')}${nodes.join('')}`;
-  return options;
+  const headings = svg.querySelectorAll('.flow-heading');
+  svg.querySelectorAll('[data-flow]').forEach(element => {
+    options[Number(element.dataset.flow)].element = element;
+  });
+
+  let weights, frame;
+  function layout() {
+    const { clientWidth: width, clientHeight: height } = svg;
+    if (!width || !height || !weights) return;
+    const margin = width < 460 ? 70 : 84;
+    const gap = Math.min(40, height * .084);
+    const space = Math.max(0, height - 74 - gap * 2);
+    const inset = width < 460 ? 9 : 14;
+    const headingInset = width < 360 ? 0 : margin - 2;
+    headings[0].setAttribute('x', headingInset);
+    headings[1].setAttribute('x', width - headingInset);
+    for (const side of [0, 1]) {
+      let y = 52;
+      for (const category of topDown) {
+        const node = sides[side][category];
+        const size = space * topDown.reduce((sum, other) =>
+          sum + weights[side ? other * 3 + category : category * 3 + other], 0);
+        node.offset = y;
+        const x = side ? width - margin : margin;
+        const [rail, label] = node.element.children;
+        node.element.setAttribute('transform', `translate(${x} ${y})`);
+        rail.setAttribute('height', size);
+        label.setAttribute('transform', `translate(0 ${size / 2})`);
+        const [hit, text] = label.children;
+        hit.setAttribute('x', side ? -5 : -margin);
+        hit.setAttribute('width', margin + 5);
+        text.setAttribute('x', side ? inset : -inset);
+        text.lastElementChild.setAttribute('x', side ? inset : -inset);
+        y += size + gap;
+      }
+    }
+    for (const band of bands) {
+      const size = weights[band.index] * space;
+      Object.assign(band, {
+        x0: margin, x1: width - margin, size,
+        from: band.start.offset + size / 2, to: band.end.offset + size / 2,
+      });
+      band.start.offset += size;
+      band.end.offset += size;
+      band.element.style.display = size > 0 ? '' : 'none';
+      if (size > 0) placeRibbon(band);
+    }
+  }
+
+  function update(cells, eligibleCount, labels, metrics) {
+    for (const [i, heading] of headings.entries()) heading.textContent = metrics[i];
+    for (const band of bands) {
+      band.ids = cells[band.index].studentIds;
+      band.title = `${labels[band.start.category]} → ${labels[band.end.category]}`;
+      if (band.flips) band.element.querySelector('.flow-count').textContent = band.ids.length + ' 人';
+    }
+    for (const node of sides.flat()) {
+      const { side, category } = node;
+      node.ids = cells.filter(cell => cell.value[1 - side] === category).flatMap(cell => cell.studentIds);
+      node.title = metrics[side] + ' · ' + labels[category];
+      const [name, total] = node.element.querySelectorAll('tspan');
+      name.textContent = labels[category];
+      total.textContent = node.ids.length + ' 人';
+    }
+    for (const { ids, title, element, flips } of options) {
+      // Give the two intersecting ribbons a distinct, unambiguous focus target.
+      const target = flips ? element.querySelector('.flow-badge') : element;
+      target.setAttribute('aria-label', `${title}，${ids.length} 人`);
+      element.setAttribute('aria-disabled', String(!ids.length));
+      if (ids.length) {
+        target.setAttribute('role', 'button');
+        target.setAttribute('tabindex', '0');
+      } else {
+        target.removeAttribute('role');
+        target.removeAttribute('tabindex');
+      }
+    }
+
+    // Only the width fractions move. Labels, hover targets and drill-down
+    // memberships always reflect the exact selected threshold, even mid-drag.
+    cancelAnimationFrame(frame);
+    const target = cells.map(cell => cell.studentIds.length / Math.max(1, eligibleCount));
+    const source = weights;
+    if (!source || motion.matches) {
+      weights = target;
+      layout();
+      return;
+    }
+    const start = performance.now();
+    function tick(time) {
+      const t = motion.matches ? 1 : Math.min(1, Math.max(0, (time - start) / 420));
+      weights = t === 1 ? target : target.map((end, i) => end + (source[i] - end) * (1 - t) ** 3);
+      layout();
+      if (t < 1) frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+  }
+
+  function anchors(selected) {
+    const result = new Map();
+    const { left, top, width, height } = svg.getBoundingClientRect();
+    if (!width || !height) return result;
+    for (const band of bands) {
+      if (selected ? ![band, band.start, band.end].includes(selected) : !band.flips) continue;
+      // Evenly distributed across the strip's width, with a deterministic
+      // low-discrepancy horizontal offset to avoid all IDs lining up.
+      band.ids.forEach((id, i) => {
+        const t = .08 + .84 * ((.5 + i * .61803398875) % 1);
+        const point = pointOnBand(band, t);
+        const dy = ((i + .5) / band.ids.length - .5) * band.size * .9;
+        result.set(id, {
+          x: left + point.x, y: top + point.y + dy,
+          color: colors[band.flips && t >= .5 ? band.end.category : band.start.category],
+        });
+      });
+    }
+    return result;
+  }
+
+  const observer = new ResizeObserver(layout);
+  observer.observe(svg);
+  function destroy() {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+  }
+  return { options, update, anchors, destroy };
 }
 
 export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
@@ -144,15 +247,19 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
   const clear = art.querySelector('.flow-summary button');
   let settings, reversal, cells, labels;
   let selected = null;
-  let options = [];
+  const chart = createFlowChart(svg);
+  const { options } = chart;
 
   function highlight(item) {
-    for (const element of svg.querySelectorAll('[data-flow]')) {
-      const option = options[Number(element.dataset.flow)];
-      const linked = !item || option.ids.some(id => item.ids.includes(id));
-      element.classList.toggle('flow-muted', !linked);
+    const ids = item && new Set(item.ids);
+    for (const option of options) {
+      const { element } = option;
+      const linked = !!item && option.ids.some(id => ids.has(id));
+      element.classList.toggle('flow-muted', !!item && !linked);
+      element.classList.toggle('flow-linked', linked);
       element.classList.toggle('flow-active', item === option);
-      element.setAttribute('aria-pressed', String(option === selected));
+      const target = option.flips ? element.querySelector('.flow-badge') : element;
+      target.setAttribute('aria-pressed', String(option === selected));
     }
     if (item) {
       const examples = item.cellKey && ['423', '413'].every(id => item.ids.includes(id));
@@ -174,17 +281,7 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
     highlight(item);
   }
 
-  function draw() {
-    // Hiding the tour during a drill-down gives the SVG a zero-sized viewport.
-    if (!svg.clientWidth || !svg.clientHeight) return;
-    const names = [METRICS[settings.metric], METRICS[settings.comparisonMetric]];
-    options = drawChart(svg, cells, reversal.eligibleCount, labels, names);
-    const match = selected && options.find(item => selected.cellKey ? item.cellKey === selected.cellKey
-      : item.side === selected.side && item.category === selected.category);
-    select(match || null);
-  }
-
-  function update() {
+  function update(event) {
     const [metric, comparisonMetric] = pairs[pair.selectedIndex];
     const threshold = slider.valueAsNumber;
     settings = { metric, comparisonMetric, threshold };
@@ -196,13 +293,14 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
     copy.querySelector('.flow-stat strong').textContent = reversal.eligibleCount
       ? percent.format(reversal.count / reversal.eligibleCount) : '—';
     copy.querySelector('.flow-stat span').textContent = `${reversal.eligibleCount} 人中有 ${reversal.count} 人反转`;
-    selected = null;
-    draw();
+    chart.update(cells, reversal.eligibleCount, labels, [METRICS[metric], METRICS[comparisonMetric]]);
+    select(event && selected?.ids.length ? selected : null);
   }
 
   function findOption(event) {
     const element = event.target.closest('[data-flow]');
-    return element ? options[Number(element.dataset.flow)] : null;
+    const item = element && options[Number(element.dataset.flow)];
+    return item?.ids.length ? item : null;
   }
   function choose(event) {
     const item = findOption(event);
@@ -230,13 +328,14 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
     ids: selected ? selected.ids : [...reversal.ids],
   });
   explore.addEventListener('click', () => actions.explore(cohort()));
-  track.addEventListener('click', () => {
+  function follow() {
     actions.rememberFlow({
       index: pair.selectedIndex, threshold: slider.value, key: selected?.cellKey,
       side: selected?.side, category: selected?.category,
     });
     actions.track(cohort());
-  });
+  }
+  track.addEventListener('click', follow);
   if (flowSettings) {
     pair.selectedIndex = flowSettings.index;
     slider.value = flowSettings.threshold;
@@ -247,8 +346,6 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
     select(options.find(item => key ? item.cellKey === key : side != null && item.side === side && item.category === category) || null);
     actions.rememberFlow(null);
   }
-  const observer = new ResizeObserver(draw);
-  observer.observe(svg);
   actions.cue(4, () => select(options.find(item => item.cellKey === '2-0') || null));
   actions.cue(9, () => {
     slider.value = '2';
@@ -264,5 +361,12 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
     update();
     select(options.find(item => item.cellKey === '2-0') || null);
   });
-  return () => observer.disconnect();
+  const unmount = chart.destroy;
+  unmount.anchors = () => chart.anchors(selected);
+  unmount.follow = () => {
+    if (!selected) return false;
+    follow();
+    return true;
+  };
+  return unmount;
 }

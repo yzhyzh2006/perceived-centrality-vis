@@ -243,4 +243,10 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
   actions.cue(5, () => render('423', true));
   actions.cue(10, () => render('413', false));
   actions.cue(14, () => render('413', true));
+  function cleanup() {}
+  cleanup.anchors = () => new Map(dots.filter(dot => !removed || dot.dataset.student !== selected).map(dot => {
+    const { x, y, width, height } = dot.querySelector('.bridge-core').getBoundingClientRect();
+    return [dot.dataset.student, { x: x + width / 2, y: y + height / 2, color: dot.style.getPropertyValue('--cluster') }];
+  }));
+  return cleanup;
 }

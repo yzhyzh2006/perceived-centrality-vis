@@ -4,6 +4,7 @@ import { mountFlow } from './storyFlow.js';
 import { mountTrace } from './storyTrace.js';
 import { mountGaps } from './storyGaps.js';
 import { mountCommunity } from './storyCommunity.js';
+import { cancelFlight, flyStudents, motionOK } from './motion.js';
 
 const chapters = [
   { name: 'atlas', mount: mountAtlas, duration: 12 },
@@ -38,6 +39,18 @@ export function createStory(dataset, showDashboard) {
   let edited = false;
   let traceEntry;
   let flowSettings;
+  let dashboard;
+  let transitionFrame;
+  function takePositions() {
+    cancelAnimationFrame(transitionFrame);
+    cancelFlight();
+    if (!motionOK()) return;
+    return story.hidden ? dashboard?.anchors() : unmount?.anchors?.();
+  }
+  function arrive(from, target) {
+    if (!from?.size || !target?.anchors) return;
+    transitionFrame = requestAnimationFrame(() => flyStudents(from, target.anchors()));
+  }
 
   function playback(active) {
     playing = active;
@@ -80,6 +93,7 @@ export function createStory(dataset, showDashboard) {
 
   // Keep the selected chapter and its controls mounted during a drill-down.
   function explore(preset) {
+    const from = takePositions();
     if (location.hash !== '#explore') history.pushState(null, '', '#explore');
     playback(false);
     story.hidden = true;
@@ -87,20 +101,33 @@ export function createStory(dataset, showDashboard) {
     document.body.dataset.view = 'explore';
     byId('tour-link').removeAttribute('aria-current');
     byId('lab-link').setAttribute('aria-current', 'page');
-    showDashboard(preset, track);
     window.scrollTo(0, 0);
+    dashboard = showDashboard(preset, track);
+    if (dashboard && preset?.ids?.length && matchMedia('(max-width: 1199px)').matches) {
+      const stacked = matchMedia('(max-width: 760px)').matches;
+      fitChart(lab.querySelector(stacked ? '.chart-panel' : '.chart-grid'), 0, true);
+    }
+    if (motionOK()) {
+      lab.getAnimations().forEach(a => a.cancel());
+      lab.animate([{ opacity: .3 }, { opacity: 1 }], { duration: 410, easing: 'ease-out' });
+    }
+    arrive(from, dashboard);
   }
 
   // A phone may show the introduction and the chart on separate screens.
-  function revealChart() {
-    if (!window.matchMedia('(max-width: 900px)').matches) return;
-    const footer = play.closest('footer').offsetHeight;
-    const rect = art.getBoundingClientRect();
+  function fitChart(element, footer, immediate) {
+    const rect = element.getBoundingClientRect();
     const movement = Math.min(rect.top, rect.bottom + footer + 12 - innerHeight);
-    if (movement > 0) window.scrollBy({ top: movement, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+    if (movement > 0) window.scrollBy({ top: movement, behavior: immediate || reducedMotion.matches ? 'instant' : 'smooth' });
   }
 
-  function mount(position, restart = false) {
+  function revealChart(immediate = false) {
+    if (!window.matchMedia('(max-width: 900px)').matches) return;
+    fitChart(art, play.closest('footer').offsetHeight, immediate);
+  }
+
+  function mount(position, restart = false, previous = null) {
+    const from = previous || takePositions();
     const origin = unmount?.(chapters[position].name);
     index = position;
     elapsed = 0;
@@ -124,6 +151,7 @@ export function createStory(dataset, showDashboard) {
     const actions = {
       explore,
       track,
+      revealChart: () => revealChart(true),
       rememberFlow: settings => { flowSettings = settings; },
       rememberGaps: gaps => {
         if (location.hash === '#gaps') history.replaceState({ gaps }, '');
@@ -136,13 +164,19 @@ export function createStory(dataset, showDashboard) {
     if (!reducedMotion.matches) {
       copy.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
         { duration: 410, easing: 'ease-out' });
-      art.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 420 });
+      // The atlas already passes its projected coordinates to the bridge graph.
+      const linked = !origin && from?.size && unmount?.anchors;
+      art.getAnimations().forEach(a => a.cancel());
+      art.animate([{ opacity: .13 }, { opacity: 1 }], { duration: linked ? 650 : 410, easing: 'ease-out' });
+      if (linked) arrive(from, unmount);
     }
     window.scrollTo(0, 0);
   }
 
   function route(force = false) {
     if (location.hash === '#explore') return explore(history.state?.analysis);
+    const previous = story.hidden ? takePositions() : null;
+    dashboard?.clearPreview();
     playback(false);
     lab.hidden = true;
     story.hidden = false;
@@ -150,10 +184,16 @@ export function createStory(dataset, showDashboard) {
     byId('lab-link').removeAttribute('aria-current');
     byId('tour-link').setAttribute('aria-current', 'page');
     const position = Math.max(0, links.findIndex(link => link.hash === location.hash));
+    // Fit a tracked group before the animation samples its destination. Keep
+    // ordinary visits at the top so the chapter introduction remains visible.
+    const follow = previous || (chapters[position].name === 'trace' && history.state?.trace) ||
+      (chapters[position].name === 'flow' && flowSettings);
     const groupChanged = chapters[position].name === 'trace' &&
       JSON.stringify(history.state?.trace) !== JSON.stringify(traceEntry);
-    if (force || position !== index || groupChanged) mount(position);
+    if (force || position !== index || groupChanged) mount(position, false, previous);
+    else if (previous) arrive(previous, unmount);
     window.scrollTo(0, 0);
+    if (follow) revealChart(true);
   }
 
   window.addEventListener('hashchange', () => route());
@@ -165,6 +205,12 @@ export function createStory(dataset, showDashboard) {
       history.pushState({ trace: traceEntry }, '', '#trace');
       route();
     }
+  });
+  // Next and the right arrow use these same links. Carry an explicit flow
+  // selection into the trace, while leaving modified clicks as normal links.
+  links.find(link => link.hash === '#trace').addEventListener('click', event => {
+    if (story.hidden || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (unmount?.follow?.()) event.preventDefault();
   });
   back.onclick = () => links[index - 1]?.click();
   next.onclick = () => links[index + 1]?.click();

@@ -12,6 +12,11 @@
   gap: 10px;
 }
 
+.comparison-title-group {
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
 .comparison-title-group h2 {
   font-size: 1.13rem;
   font-weight: 700;
@@ -24,24 +29,46 @@
   margin-top: 3px;
 }
 
-/* 按钮组样式，统一风格 */
 .comparison-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
+  --cols: 4;
+  --rows: 1;
+  --x: 0;
+  --y: 0;
+  display: grid;
+  position: relative;
+  width: min(100%, 424px);
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   background: #f3f6f7;
   border-radius: 10px;
   padding: 3px;
 }
 
+.comparison-tabs:has(#btn-mode-community.active) { --x: 1; }
+.comparison-tabs:has(#btn-mode-matrix.active) { --x: 2; }
+.comparison-tabs:has(#btn-mode-cross-community.active) { --x: 3; }
+.comparison-tabs::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: 3px;
+  left: 3px;
+  height: calc((100% - 6px) / var(--rows));
+  width: calc((100% - 6px) / var(--cols));
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+  background: #fff;
+  border-radius: 7px;
+  box-shadow: 0 1px 5px rgba(22,50,79,.13);
+}
+
 .comparison-tabs button {
+  position: relative;
   border: none;
   background: transparent;
-  padding: 6px 14px;
+  padding: 7px 5px;
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
   border-radius: 6px;
-  transition: all 0.2s ease;
 }
 
 .comparison-tabs button:hover {
@@ -49,9 +76,19 @@
 }
 
 .comparison-tabs button.active {
-  background: #fff;
   color: var(--accent-ink);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .comparison-tabs::before { transition: transform .3s cubic-bezier(.2,.75,.2,1); }
+  .comparison-tabs button { transition: color .2s; }
+}
+
+@media (max-width: 520px) {
+  #comparison-view { padding-inline: 12px; }
+  .comparison-tabs { --cols: 2; --rows: 2; width: 100%; }
+  .comparison-tabs:has(#btn-mode-matrix.active) { --x: 0; --y: 1; }
+  .comparison-tabs:has(#btn-mode-cross-community.active) { --x: 1; --y: 1; }
 }
 
 #comparison-view .cross-grouping:not([hidden]) {

@@ -1,6 +1,8 @@
 import { CATEGORY_COLORS, CATEGORY_LABELS, METRICS, escapeHtml, formatGap, gapCategory } from './presentation.js';
 import { simulateRemoval } from './networkExperiment.js';
 import { createRectangleBrush } from './rectangleBrush.js';
+import { createNetworkMap } from './networkMap.js';
+import { motionOK } from './motion.js';
 
 const NEIGHBOR_EDGE = '#247d72';
 const CROSS_COMMUNITY_EDGE = '#c86425';
@@ -253,10 +255,11 @@ function createEdgeDraw(container, chart) {
   return { play, stop };
 }
 
-export function createNetworkView(container, onSelect) {
+export function createNetworkView(container, onSelect, onPreview) {
   const { color, graphic, init } = window.echarts;
   const chart = init(container);
   const chartRenderer = chart.getZr();
+  const miniMap = createNetworkMap(container, chart);
   const communityLayer = new graphic.Group({ silent: true });
   const nodeFills = Object.fromEntries(Object.entries(CATEGORY_COLORS).map(([category, base]) => [
     category,
@@ -288,7 +291,17 @@ export function createNetworkView(container, onSelect) {
       const [x, y] = chart.convertToPixel({ seriesId: 'class-network' }, [position.x, position.y]);
       return { id, x, y };
     });
-  }, onSelect);
+  }, onSelect, onPreview);
+
+  function resetCamera() {
+    if (!layout) return;
+    onPreview([]);
+    edgeDraw.stop();
+    chart.dispatchAction({ type: 'hideTip' });
+    const center = chart.getModel().getSeriesByIndex(0).coordinateSystem.getDefaultCenter();
+    chart.setOption({ series: [{ id: 'class-network', center, zoom: 1 }] });
+    drawCommunityHulls();
+  }
 
   remove.addEventListener('click', () => {
     simulation = simulation ? null : { id: lastView.selectedIds.values().next().value, scope: currentScope };
@@ -347,6 +360,7 @@ export function createNetworkView(container, onSelect) {
   function drawCommunityHulls() {
     communityLayer.removeAll();
     if (!layout) {
+      miniMap.hide();
       chartRenderer.remove(communityLayer);
       return;
     }
@@ -385,12 +399,19 @@ export function createNetworkView(container, onSelect) {
       }));
     }
     chartRenderer.add(communityLayer);
+    miniMap.update(layout, selectedIds, resetCamera);
   }
 
+  chart.on('mouseover', { seriesType: 'graph' }, ({ data, dataType }) => {
+    onPreview(dataType === 'edge' ? [data.source, data.target] : [data.id]);
+  });
+  chart.on('mouseout', { seriesType: 'graph' }, () => onPreview([]));
+  chartRenderer.on('globalout', () => onPreview([]));
   chart.on('click', { seriesType: 'graph', dataType: 'node' }, ({ data }) => {
     onSelect([data.id], true);
   });
   chart.on('graphRoam', ({ zoom }) => {
+    onPreview([]);
     edgeDraw.stop();
     if (zoom != null) {
       const series = chart.getModel().getSeriesByIndex(0);
@@ -415,6 +436,7 @@ export function createNetworkView(container, onSelect) {
   });
 
   function render(view) {
+    onPreview([]);
     edgeDraw.stop();
     lastView = view;
     const single = view.selectedIds.size === 1 ? view.selectedIds.values().next().value : null;
@@ -509,12 +531,12 @@ export function createNetworkView(container, onSelect) {
       : '';
 
     const selectionDescription = previewClass === null ? '' : `。其中 ${countsByClass.get(previewClass)} 位学生已选中`;
-    const animate = !isNewScope && lastMetric !== view.metric && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = !isNewScope && lastMetric !== view.metric && motionOK();
     lastMetric = view.metric;
     const option = {
       animation: animate,
-      animationDurationUpdate: 350,
-      animationEasingUpdate: 'cubicOut',
+      animationDurationUpdate: 430,
+      animationEasingUpdate: 'cubicInOut',
       title: {
         show: autoClass,
         text: `班级 ${visibleClass}`,
@@ -523,7 +545,7 @@ export function createNetworkView(container, onSelect) {
         textStyle: { color: '#162d40', fontSize: 13, fontWeight: 600 },
       },
       tooltip: {
-        trigger: 'item', confine: true, className: 'chart-tooltip',
+        trigger: 'item', confine: true, className: 'chart-tooltip', hideDelay: 0,
         backgroundColor: 'rgba(255,255,255,.92)', formatter: tooltipFor(view.metric, view.comparisonMetric),
       },
       aria: { enabled: true, label: { description: `班级 ${visibleClass}关系图，${nodes.length} 位学生，${edges.length} 条有向关系${focusDescription}${selectionDescription}` } },
@@ -567,13 +589,41 @@ export function createNetworkView(container, onSelect) {
     };
     chart.setOption(option, { notMerge: isNewScope });
     drawCommunityHulls();
+    if (isNewScope && motionOK()) {
+      container.getAnimations().forEach(a => a.cancel());
+      // Keep the coordinate system stable for the cross-chart overlay.
+      container.animate([{ opacity: .22 }, { opacity: 1 }],
+        { duration: 340, easing: 'cubic-bezier(.25,.65,.3,1)' });
+    }
     if (isNewFocus && ids.has(nextFocus)) edgeDraw.play(nextFocus);
   }
 
   return {
     render,
+    anchors(ids) {
+      const points = new Map();
+      if (!layout) return points;
+      const rect = container.getBoundingClientRect();
+      if (!rect.width) return points;
+      const coord = chart.getModel().getSeriesByIndex(0).coordinateSystem;
+      const scale = 1 + (coord.getZoom() - 1) * NODE_SCALE_RATIO;
+      for (const [id, pos] of layout.positions) {
+        if (id === layout.removedId || (ids && !ids.has(id))) continue;
+        const [x, y] = chart.convertToPixel({ seriesId: 'class-network' }, [pos.x, pos.y]);
+        if (x < 0 || y < 0 || x > chart.getWidth() || y > chart.getHeight()) continue;
+        const node = layout.studentsById.get(id);
+        const rank = node.actualDeciles[lastMetric];
+        const size = Number.isFinite(rank) ? (layout.nodeCount > 65 ? 7 : 9) + (rank - 1) * 1.25 : 6;
+        points.set(id, {
+          x: rect.left + x * rect.width / chart.getWidth(), y: rect.top + y * rect.height / chart.getHeight(),
+          color: CATEGORY_COLORS[gapCategory(node.gaps[lastMetric])], r: size * scale / 2,
+        });
+      }
+      return points;
+    },
     preferClass(classId) { preferredClass = classId; },
     resize() {
+      if (chart.getWidth() === container.clientWidth && chart.getHeight() === container.clientHeight) return;
       brush.cancel();
       edgeDraw.stop();
       chart.dispatchAction({ type: 'hideTip' });

@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="./overlap.css">
   <link rel="stylesheet" href="./selectionTools.css">
   <link rel="stylesheet" href="./storyCommunity.css">
+  <link rel="stylesheet" href="./linkedMotion.css">
+  <link rel="stylesheet" href="./networkMap.css">
   <script defer src="./vendor/echarts-5.6.0/echarts.min.js"
     integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"></script>
   <script type="module" src="./js/main.js"></script>
@@ -156,6 +158,7 @@
           分析设置
         </h2>
         <button id="filter-toggle" type="button" aria-controls="filter-body" aria-expanded="false">展开筛选</button>
+        <button id="view-layout" type="button" aria-pressed="false" title="同时查看散点图、关系网与对比面板">三图同屏</button>
       </div>
       <div id="filter-body">
         <fieldset id="dashboard-controls" class="filters" disabled>
@@ -214,7 +217,10 @@
           <div class="chart">
             <div id="scatter-view" class="plot-surface" role="group" aria-labelledby="scatter-title"></div>
           </div>
-          <p class="chart-footnote" id="scatter-note" aria-live="polite">点选一人，沿箭头从主指标（实心）读到对照指标（空心）。</p>
+          <p class="chart-footnote">
+            <span id="scatter-note" aria-live="polite">点选一人，沿箭头从主指标（实心）读到对照指标（空心）。</span>
+            <span class="link-readout" id="rank-readout"></span>
+          </p>
         </section>
         <section class="panel chart-panel" aria-labelledby="network-title">
           <header class="chart-heading">
@@ -236,6 +242,7 @@
           </div>
           <p class="chart-footnote network-footnote">
             <span id="network-gesture">滚轮缩放，拖动平移</span>
+            <span class="link-readout" id="network-readout"></span>
             <span class="network-edge-key"><span class="edge-swatch edge-local">同社区</span><span class="edge-swatch edge-cross">跨社区</span></span>
             <button type="button" id="network-remove" disabled title="请先选中一名学生">模拟移除</button>
           </p>

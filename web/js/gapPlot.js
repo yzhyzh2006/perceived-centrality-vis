@@ -82,5 +82,16 @@ export function createGapPlot(plot, select) {
     });
     layout();
   }
-  return { draw, disconnect: () => observer.disconnect() };
+  function anchors() {
+    const map = new Map();
+    for (const [id, dot] of dots) {
+      if (selected && !selected.has(id)) continue;
+      // A second interaction can arrive while a dot is still moving.
+      const { left, top, width, height } = dot.getBoundingClientRect();
+      if (!width || !height) continue;
+      map.set(id, { x: left + width / 2, y: top + height / 2, color: getComputedStyle(dot).backgroundColor });
+    }
+    return map;
+  }
+  return { draw, anchors, disconnect: () => observer.disconnect() };
 }
