@@ -199,7 +199,7 @@ function startDashboard(dataset, track) {
   }
   const previewPlot = source => (ids, brushing) => {
     // Show what releasing the brush would select, including set operations.
-    links.preview(source, brushing ? tools.combine(ids) : ids);
+    links.preview(source, brushing ? tools.combine(ids) : ids, !!brushing);
   };
   const scatter = createScatterView(byId("scatter-view"), ids => selectFromPlot("scatter", ids), previewPlot("scatter"));
   const network = createNetworkView(byId("network-view"), (ids, toggle) => selectFromPlot("network", ids, toggle), previewPlot("network"));
@@ -223,7 +223,6 @@ function startDashboard(dataset, track) {
     };
   }
   function switchLayout(compact) {
-    links.clear();
     const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Move the two plots together with their connecting overlay. Animate only
     // translation so ECharts can redraw labels at their final, unscaled size.
@@ -235,6 +234,7 @@ function startDashboard(dataset, track) {
     layoutButton.textContent = compact ? '常规布局' : '三图同屏';
     layoutButton.title = compact ? '还原概览与详情布局' : '同时查看散点图、关系网与对比面板';
     window.scrollTo(0, 0);
+    links.refresh();
     if (!animate) return;
     for (const [i, panel] of panels.entries()) {
       const after = panel.getBoundingClientRect();
@@ -358,7 +358,6 @@ function startDashboard(dataset, track) {
     state.selectedIds = new Set(ids.filter((id) => visibleIds.has(id)));
     state.selectionSource = state.selectedIds.size > 0 || source === "comparison" || source === "tools" ? source : null;
     render();
-    if (state.selectedIds.size === 1) links.pulse([...state.selectedIds], source);
   }
 
   function changeSetting(key, value) {
@@ -379,12 +378,11 @@ function startDashboard(dataset, track) {
   // Navigating back to an earlier cohort must not reuse a newer selection.
   function rememberAnalysis() {
     if (location.hash !== "#explore" || !comparisonView) return;
-    const picker = byId("network-class-view");
     const analysis = {
       classId: state.classId, communityId: state.communityId, metric: state.metric,
       comparisonMetric: state.comparisonMetric, threshold: state.threshold,
       ids: [...state.selectedIds], source: state.selectionSource,
-      preview: picker.closest(".network-class-picker").hidden ? null : picker.value,
+      preview: network.manualClass(),
       ...comparisonView.getMode(),
     };
     try {
@@ -429,6 +427,7 @@ function startDashboard(dataset, track) {
     else if (selectedExample) exampleLabel = reversalIds.size > 1 ? "下一个反转案例" : "已定位反转案例";
     exampleButton.querySelector("span").textContent = exampleLabel;
     byId("threshold-value").value = `≥ ${state.threshold} 档`;
+    threshold.style.setProperty("--level", (state.threshold - 1) / 8 * 100 + "%");
     threshold.setAttribute("aria-valuetext", `两项绝对偏差均至少 ${state.threshold} 档`);
     clearButton.disabled = state.selectionSource === null;
     studentInput.setCustomValidity("");
@@ -444,6 +443,7 @@ function startDashboard(dataset, track) {
         showComparisonError(error);
       }
     }
+    links.render(view);
   }
 
   async function loadComparison() {
@@ -458,6 +458,7 @@ function startDashboard(dataset, track) {
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
         onKeepSelection: (ids) => setSelection(ids, "tools"),
         onPreview: (ids) => links.preview("comparison", ids),
+        onRevisit: links.revisit,
         onClearSelection: clearSelectionAndRender,
         onModeChange: rememberAnalysis,
       });

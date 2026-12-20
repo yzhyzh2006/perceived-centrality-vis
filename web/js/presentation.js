@@ -5,10 +5,10 @@ export const METRICS = {
 };
 
 export const CATEGORY_COLORS = {
-  over: "#b44a2b",
-  equal: "#527077",
-  under: "#23699b",
-  missing: "#9ca9ac",
+  over: "#ff9975",
+  equal: "#78efd2",
+  under: "#69c7ff",
+  missing: "#8294ad",
 };
 
 export const CATEGORY_LABELS = {

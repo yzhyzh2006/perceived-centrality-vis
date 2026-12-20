@@ -34,17 +34,18 @@ export function labelPositions(selected, peers, width, height, top, card) {
   const points = [selected, ...Array.from(peers).filter(p => p !== selected)];
   for (const point of points) {
     const { px, py, size } = point;
+    const half = Math.max(14, 4 + String(point.node?.id ?? '').length * 3.6);
     const angle = point === selected ? Math.PI : Math.atan2(py - selected.py, px - selected.px);
     search: for (const offset of [0, 13, 26]) {
       for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
         const a = angle + turn * Math.PI / 4;
-        const x = px + Math.cos(a) * (size + 21 + offset);
+        const x = px + Math.cos(a) * (size + half + 7 + offset);
         const y = py + Math.sin(a) * (size + 15 + offset);
-        if (x < 15 || x > width - 15 || y < top + 9 || y > height - 48) continue;
-        if (x > card.x - 15 && x < card.x + card.w + 15 && y > card.y - 10 && y < card.y + card.h + 10) continue;
-        if (points.some(p => p !== point && Math.abs(x - p.px) < p.size + 18 && Math.abs(y - p.py) < p.size + 12)) continue;
-        if (labels.some(p => Math.abs(x - p.x) < 30 && Math.abs(y - p.y) < 19)) continue;
-        labels.push({ point, x, y });
+        if (x < half + 1 || x > width - half - 1 || y < top + 9 || y > height - 48) continue;
+        if (x > card.x - half - 1 && x < card.x + card.w + half + 1 && y > card.y - 10 && y < card.y + card.h + 10) continue;
+        if (points.some(p => p !== point && Math.abs(x - p.px) < p.size + half + 4 && Math.abs(y - p.py) < p.size + 12)) continue;
+        if (labels.some(p => Math.abs(x - p.x) < p.half + half + 2 && Math.abs(y - p.y) < 19)) continue;
+        labels.push({ point, x, y, half });
         break search;
       }
     }
@@ -57,7 +58,7 @@ export function drawLabels(ctx, labels, selected) {
   ctx.font = '600 12px "Segoe UI",sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { x, y, point } of labels) {
+  for (const { x, y, point, half } of labels) {
     const active = point === selected;
     const distance = Math.hypot(x - point.px, y - point.py);
     const k = (point.size + (active ? 6 : 3)) / distance;
@@ -69,7 +70,7 @@ export function drawLabels(ctx, labels, selected) {
     ctx.stroke();
     ctx.fillStyle = active ? '#ffd298' : '#0a1b32ed';
     ctx.beginPath();
-    ctx.roundRect(x - 14, y - 8, 28, 16, 4);
+    ctx.roundRect(x - half, y - 8, half * 2, 16, 4);
     ctx.fill();
     ctx.fillStyle = active ? '#17243b' : '#d2efef';
     ctx.fillText(point.node.id, x, y);

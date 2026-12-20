@@ -132,8 +132,7 @@ export function createStory(dataset, showDashboard) {
     window.scrollTo(0, 0);
     dashboard = showDashboard(preset, track);
     if (dashboard && preset?.ids?.length && matchMedia('(max-width: 1199px)').matches) {
-      const stacked = matchMedia('(max-width: 760px)').matches;
-      fitChart(lab.querySelector(stacked ? '.chart-panel' : '.chart-grid'), 0, true);
+      fitChart(lab.querySelector('.chart-grid'), 0, true);
     }
     if (motionOK()) {
       lab.getAnimations().forEach(a => a.cancel());

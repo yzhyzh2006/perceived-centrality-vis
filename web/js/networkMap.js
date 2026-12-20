@@ -1,3 +1,21 @@
+// Keep the reset control stationary until a highlighted mark needs its corner.
+export function freeCorner(current, points, width, height, w, h) {
+  const corners = new Set([current, 'se', 'ne', 'sw', 'nw']);
+  let best = current, fewest = Infinity;
+  for (const corner of corners) {
+    let hits = 0;
+    for (const { px, py, size } of points) {
+      if (px < 0 || py < 0 || px > width || py > height) continue;
+      const dx = corner.endsWith('e') ? width - px : px;
+      const dy = corner.startsWith('s') ? height - py : py;
+      if (dx < w + size + 29 && dy < h + size + 25) hits++;
+    }
+    if (!hits) return corner;
+    if (hits < fewest) { fewest = hits; best = corner; }
+  }
+  return best;
+}
+
 // Reproject the current canvas corners onto the original graph. The fitted
 // network is not always centered in the canvas (labels need extra headroom).
 function cameraBounds(coords, width, height) {
@@ -29,7 +47,15 @@ export function createNetworkMap(container, chart) {
 
   function hide() {
     map.hidden = true;
+    map.dataset.corner = 'se';
     button.onclick = null;
+  }
+
+  function avoid(points) {
+    if (map.hidden || !points.length || map.matches(':hover')) return;
+    const corner = freeCorner(map.dataset.corner || 'se', points,
+      chart.getWidth(), chart.getHeight(), map.offsetWidth, map.offsetHeight);
+    if (corner !== map.dataset.corner) map.dataset.corner = corner;
   }
 
   function update(layout, selectedIds, reset) {
@@ -72,5 +98,5 @@ export function createNetworkMap(container, chart) {
     map.hidden = false;
   }
 
-  return { update, hide };
+  return { update, hide, avoid };
 }

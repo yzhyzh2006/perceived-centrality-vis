@@ -1,37 +1,49 @@
+.network-focus, .network-labels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+/* Keep annotation text above the inter-chart strand, without dimming it. */
+.network-labels { z-index: 4; }
 .network-map {
   position: absolute;
   right: 5px;
   bottom: 5px;
-  z-index: 2;
+  z-index: 5;
   width: clamp(88px, 22%, 114px);
   padding: 2px;
   pointer-events: none;
   user-select: none;
-  background: rgb(255 255 255 / 93%);
-  border: 1px solid #c4dadd;
+  background: rgb(11 28 48 / 94%);
+  border: 1px solid #385574;
   border-radius: 9px;
-  box-shadow: 0 3px 12px rgb(22 52 76 / 10%);
+  box-shadow: 0 3px 12px rgb(0 9 22 / 35%);
 }
 .chart:has(.brush-layer:not([hidden])) .network-map { visibility: hidden; }
+.network-map[data-corner^="n"] { top: 5px; bottom: auto; }
+.network-map[data-corner$="w"] { right: auto; left: 5px; }
 .network-map svg { width: 100%; display: block; }
-.network-map-home { fill: #f0f6f7; stroke: #c4d7dc; }
-.network-map-window { fill: #23bdb82b; stroke: #078c86; stroke-width: 1.6; }
+.network-map-home { fill: #0b1930; stroke: #385574; }
+.network-map-window { fill: #39f5cb19; stroke: #7fedd9; stroke-width: 1.4; }
 .network-map path { fill: none; stroke-linecap: round; }
 .network-map-dots { stroke: #88a5b2; stroke-width: 2.8; }
-.network-map-selected { stroke: #112e4b; stroke-width: 5; }
+.network-map-selected { stroke: #ffd298; stroke-width: 5; }
 .network-map > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-left: 4px;
-  color: #415d6a;
+  color: #c4d8e7;
   font-size: .72rem;
   font-weight: 600;
 }
 .network-map button {
   pointer-events: auto;
-  background: #e4f3f2;
-  color: var(--accent-ink);
+  background: #173849;
+  color: #92efdf;
   border: 0;
   border-radius: 5px;
   min-width: 36px;
@@ -39,7 +51,7 @@
   padding: 2px 5px;
   font-size: .73rem;
 }
-.network-map button:enabled:hover { color: white; background: var(--accent-ink); }
+.network-map button:enabled:hover { color: #0b1930; background: #78efd2; }
 @media (pointer: coarse) {
   .network-map button { min-width: 40px; min-height: 32px; }
 }
