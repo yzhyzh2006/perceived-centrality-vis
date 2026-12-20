@@ -84,6 +84,7 @@ export function createComparisonView(container, callbacks) {
       callbacks.onClearSelection();
     } else if (lastView) {
       renderLogic(lastView);
+      callbacks.onModeChange?.();
     }
   }
   grouping.addEventListener("change", refreshGroupingOrMode);
@@ -174,7 +175,7 @@ function renderLogic(view) {
     const { count, eligibleCount } = view.reversal;
     const rate = eligibleCount ? `（${percentFormat.format(count / eligibleCount)}）` : "";
     hint.textContent = `${scopeText} · 阈值 ${view.threshold} 档 · 反转 ${count}/${eligibleCount} 人${rate}。${centerHint}点击格子高亮学生。`;
-    drawMatrix(chartNodes, metric, comparisonMetric, view.threshold, eligibleCount);
+    drawMatrix(chartNodes, metric, comparisonMetric, view.threshold, eligibleCount, view.selectedIds);
   } else if (currentMode === "crossCommunity") {
     drawCrossCommunityChart(view, scopeText);
   }
@@ -371,7 +372,7 @@ function renderLogic(view) {
     });
   }
 
-  function drawMatrix(nodes, metric, comparisonMetric, threshold, eligibleCount) {
+  function drawMatrix(nodes, metric, comparisonMetric, threshold, eligibleCount, selectedIds) {
     const centerLabel = threshold > 1 ? "未达阈值" : CATEGORY_LABELS.equal;
     const catLabels = [CATEGORY_LABELS.over, centerLabel, CATEGORY_LABELS.under];
     const cells = transitionCells(nodes, metric, comparisonMetric, threshold);
@@ -380,12 +381,14 @@ function renderLogic(view) {
     const tiles = cells.map(cell => {
       const [col, row, count] = cell.value;
       const isReversal = Math.abs(row - col) === 2;
-      const isActive = activeCellKey === `${row}-${col}`;
+      const selectedCount = cell.studentIds.filter(id => selectedIds.has(id)).length;
+      const isActive = selectedCount > 0 || activeCellKey === `${row}-${col}`;
       const palette = isReversal ? ['#eef8f5', '#a7d9ce'] : ['#f5f7f8', '#d7e5e7'];
       return {
         ...cell,
         isReversal,
         isActive,
+        selectedCount,
         itemStyle: { color: echarts.color.lerp(count / maxCount, palette) },
       };
     });
@@ -401,7 +404,8 @@ function renderLogic(view) {
           const share = eligibleCount ? percentFormat.format(count / eligibleCount) : '—';
           const transition = `主指标${catLabels[row]} → 对照指标${catLabels[col]}`;
           const sample = eligibleCount ? `占两项均有效的 ${eligibleCount} 人（${share}）` : '当前范围没有两项均有效的学生';
-          return `${data.isReversal ? '<strong>反转</strong><br>' : ''}${transition}<br><strong>${count} 人</strong> · ${sample}`;
+          const selected = selectedIds.size ? `<br>其中已选 ${data.selectedCount} 人` : '';
+          return `${data.isReversal ? '<strong>反转</strong><br>' : ''}${transition}<br><strong>${count} 人</strong> · ${sample}${selected}`;
         },
       },
       aria: { enabled: true, label: { description: hint.textContent } },
@@ -433,7 +437,7 @@ function renderLogic(view) {
         label: {
           show: true,
           formatter: ({ value, data }) => {
-            const caption = [data.isReversal ? '反转' : '', data.isActive ? '已选' : ''].filter(Boolean).join(' · ');
+            const caption = data.isActive ? `已选 ${data.selectedCount}` : data.isReversal ? '反转' : '';
             const count = `{${value[2] ? 'count' : 'zero'}|${value[2]}}`;
             return caption ? `${count}\n{caption|${caption}}` : count;
           },
@@ -470,6 +474,7 @@ function renderLogic(view) {
 
   return {
     setMode,
+    getMode: () => ({ mode: currentMode, crossGrouping: grouping.value, cellKey: activeCellKey }),
     render(view) { renderLogic(view); }
   };
 }

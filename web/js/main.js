@@ -1,6 +1,7 @@
 import { createNetworkView } from "./network.js";
 import { CATEGORY_LABELS, countReversals, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
 import { createStory } from "./story.js";
+import { createSelectionTools } from "./selectionTools.js";
 import { createScatterView } from "./scatter.js";
 import { showGroupDetails } from "./groupDetails.js";
 
@@ -65,9 +66,9 @@ function renderOverview(view) {
   byId("scope-communities").textContent = new Set(view.nodes.map(({ communityId }) => communityId)).size;
   const { count, eligibleCount } = view.reversal;
   byId("reversal-count").textContent = count;
-  byId("reversal-threshold-note").textContent = `两项偏差均至少 ${view.threshold} 档`;
+  byId("reversal-threshold-note").textContent = `阈值 ≥ ${view.threshold} 档`;
   byId("reversal-rate").textContent = eligibleCount ? percentFormat.format(count / eligibleCount) : "—";
-  byId("reversal-base").textContent = `${count}/${eligibleCount} 人 · 两项均有效`;
+  byId("reversal-base").textContent = `${count}/${eligibleCount} 人`;
 
   const formatShare = (n, total) => `${percentFormat.format(n / total)}（${n}/${total}）`;
   byId("insight-gaps").textContent = validCount
@@ -155,7 +156,7 @@ function showStudentDetails(container, view) {
   container.replaceChildren(identity, comparison);
 }
 
-function startDashboard(dataset) {
+function startDashboard(dataset, track) {
   const { nodes, edges, classes } = dataset;
   const classIds = new Set(classes.map(({ classId }) => classId));
   const communitiesByClass = new Map(classes.map(({ classId }) => [classId, new Set()]));
@@ -183,8 +184,19 @@ function startDashboard(dataset) {
   const clearButton = byId("clear-selection");
   const comparisonContainer = byId("comparison-view");
   const comparisonStatus = byId("comparison-status");
-  const scatter = createScatterView(byId("scatter-view"), (ids) => setSelection(ids, "scatter"));
-  const network = createNetworkView(byId("network-view"), (ids) => setSelection(ids, "network"));
+  const tools = createSelectionTools(byId("selection-tools"), {
+    apply: (ids, source = "tools") => setSelection(ids, source),
+    track: () => track({
+      classId: state.classId, communityId: state.communityId, ids: [...state.selectedIds],
+      metric: state.metric, comparisonMetric: state.comparisonMetric, threshold: state.threshold,
+    }),
+  });
+  function selectFromPlot(source, ids, toggle) {
+    const next = tools.combine(ids, toggle);
+    setSelection(next, !next.length && tools.isCombining() ? "tools" : source);
+  }
+  const scatter = createScatterView(byId("scatter-view"), ids => selectFromPlot("scatter", ids));
+  const network = createNetworkView(byId("network-view"), (ids, toggle) => selectFromPlot("network", ids, toggle));
   let comparisonView;
   let pendingComparison;
   let scopedNodes;
@@ -192,6 +204,13 @@ function startDashboard(dataset) {
   let visibleIds;
   let reversalIds;
   const exampleButton = byId("show-reversal");
+  const insights = byId("insights");
+  const toggleInsights = byId("toggle-insights");
+  toggleInsights.onclick = () => {
+    insights.hidden = !insights.hidden;
+    toggleInsights.setAttribute("aria-expanded", String(!insights.hidden));
+    toggleInsights.textContent = insights.hidden ? "展开关键发现" : "收起关键发现";
+  };
 
   for (const { classId } of classes) {
     classFilter.add(new Option(`班级 ${classId}`, classId));
@@ -258,7 +277,7 @@ function startDashboard(dataset) {
 
   function setSelection(ids, source) {
     state.selectedIds = new Set(ids.filter((id) => visibleIds.has(id)));
-    state.selectionSource = state.selectedIds.size > 0 || source === "comparison" ? source : null;
+    state.selectionSource = state.selectedIds.size > 0 || source === "comparison" || source === "tools" ? source : null;
     render();
   }
 
@@ -276,6 +295,27 @@ function startDashboard(dataset) {
     comparisonContainer.replaceChildren(comparisonStatus);
   }
 
+  // Save the current analysis on its own history entry, not in the URL.
+  // Navigating back to an earlier cohort must not reuse a newer selection.
+  function rememberAnalysis() {
+    if (location.hash !== "#explore" || !comparisonView) return;
+    const picker = byId("network-class-view");
+    const analysis = {
+      classId: state.classId, communityId: state.communityId, metric: state.metric,
+      comparisonMetric: state.comparisonMetric, threshold: state.threshold,
+      ids: [...state.selectedIds], source: state.selectionSource,
+      preview: picker.closest(".network-class-picker").hidden ? null : picker.value,
+      ...comparisonView.getMode(),
+    };
+    try {
+      history.replaceState({ analysis }, "");
+    } catch (error) {
+      // A browser may throttle history writes during rapid slider input.
+      if (error.name !== "SecurityError") throw error;
+    }
+  }
+  byId("network-class-view").addEventListener("change", rememberAnalysis);
+
   function render() {
     const view = {
       ...state,
@@ -288,6 +328,7 @@ function startDashboard(dataset) {
     };
     if (view.classId !== null) view.crossCommunityGroups = groupCrossCommunityReversals(view);
     renderOverview(view);
+    tools.render(view);
     reversalIds = view.reversal.ids;
     const selectedExample = state.selectedIds.size === 1 && reversalIds.has(state.selectedIds.values().next().value);
     exampleButton.disabled = reversalIds.size === 0 || (selectedExample && reversalIds.size === 1);
@@ -306,6 +347,7 @@ function startDashboard(dataset) {
     if (comparisonView) {
       try {
         comparisonView.render(view);
+        rememberAnalysis();
       } catch (error) {
         showComparisonError(error);
       }
@@ -323,6 +365,7 @@ function startDashboard(dataset) {
         onCommunitySelect: selectCommunity,
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
         onClearSelection: clearSelectionAndRender,
+        onModeChange: rememberAnalysis,
       });
       if (pendingComparison) comparisonView.setMode(...pendingComparison);
       render();
@@ -375,9 +418,10 @@ function startDashboard(dataset) {
   void loadComparison();
   return (preset) => {
     if (preset) {
+      tools.reset();
       const { classId, metric, mode, ids, cellKey, crossGrouping, source = "comparison" } = preset;
       Object.assign(state, {
-        classId, communityId: null, metric,
+        classId, communityId: preset.communityId ?? null, metric,
         comparisonMetric: preset.comparisonMetric, threshold: preset.threshold,
       });
       primaryMetric.value = metric;
@@ -387,6 +431,7 @@ function startDashboard(dataset) {
       updateScope();
       state.selectedIds = new Set(ids.filter(id => visibleIds.has(id)));
       state.selectionSource = source;
+      if (preset.preview) network.preferClass(preset.preview);
       pendingComparison = [mode, crossGrouping, cellKey];
       comparisonView?.setMode(...pendingComparison);
     }
@@ -407,14 +452,14 @@ async function initialize() {
     status.hidden = true;
     byId("dataset-summary").textContent = `${dataset.classes.length} 个班级 · ${dataset.nodes.length} 名学生 · ${dataset.edges.length.toLocaleString("zh-CN")} 条有向提名`;
     let showDashboard;
-    createStory(dataset, preset => {
+    createStory(dataset, (preset, track) => {
       if (!window.echarts) {
         status.textContent = "图表库载入失败，请检查 web/vendor 目录后刷新。";
         status.hidden = false;
         status.classList.add("status-error");
         return;
       }
-      showDashboard ??= startDashboard(dataset);
+      showDashboard ??= startDashboard(dataset, track);
       showDashboard(preset);
     });
   } catch (error) {

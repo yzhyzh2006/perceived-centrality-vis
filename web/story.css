@@ -237,8 +237,8 @@ body[data-view="story"]::before {
   .atlas-sky { margin-top: 12px; }
   .atlas-figure .view-tools { position: relative; justify-content: center; }
   .atlas-figure figcaption { gap: 11px; }
-  #chapters a { font-size: .79rem; gap: 5px; }
-  #chapters a::before { width: 5px; height: 5px; }
+  #chapters a { font-size: clamp(.71rem, 3.3vw, .82rem); gap: 5px; }
+  #chapters a::before { display: none; }
   #chapters { gap: 5px; }
 }
 @media (max-width: 370px) {

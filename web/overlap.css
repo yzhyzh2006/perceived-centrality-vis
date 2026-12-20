@@ -1,0 +1,114 @@
+.overlap-title em { color: var(--sea); font-style: normal; }
+.overlap-range {
+  display: flex; align-items: center; gap: 12px; white-space: nowrap;
+  margin-block: clamp(14px, 2.8svh, 25px); color: #bdcfdf; font-size: .89rem;
+}
+.overlap-range input { min-width: 0; flex: 1; margin: 0; height: 26px; accent-color: var(--sea); }
+.overlap-range output { color: #edf6ff; font-weight: 600; }
+.overlap-detail {
+  padding-left: 14px; border-left: 2px solid #67c9bd;
+  font-size: .89rem; line-height: 1.8; color: #d5e5f1; text-wrap: pretty;
+}
+.overlap-actions .story-primary:disabled::after { display: none; }
+.overlap-reset {
+  color: var(--sea); font-size: .82rem; padding: 8px 2px;
+  border: 0; background: transparent;
+}
+.overlap-reset:hover { text-decoration: underline; }
+.overlap-figure {
+  container-type: inline-size;
+  width: 100%; height: clamp(350px, 53svh, 515px); max-height: 100%; min-height: 336px;
+  display: flex; flex-direction: column; font-variant-numeric: tabular-nums;
+  --step: clamp(36px, 5.6svh, 50px);
+}
+.overlap-grid {
+  position: relative; display: grid; flex: 1;
+  grid-template-columns: 176px repeat(6, minmax(0, 1fr));
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.overlap-double { --tone: #74ebd6; }
+.overlap-single { --tone: #8abfff; }
+.overlap-heading, .overlap-axis {
+  display: flex; align-items: center; justify-content: center;
+  padding-block: 9px; font-size: .9rem; white-space: nowrap;
+}
+.overlap-axis { justify-content: start; color: #afc3d6; }
+.overlap-heading {
+  grid-column: span 3; margin-inline: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone), transparent 65%);
+  font-weight: 600; color: var(--tone);
+}
+.overlap-rows { grid-row: 2; grid-column: 1; align-self: end; }
+.overlap-rows > div {
+  height: var(--step); padding-right: 16px; font-size: .85rem; color: #c6d9e9;
+  display: flex; align-items: center; justify-content: space-between; white-space: nowrap;
+}
+.overlap-rows strong { color: #eaf4fe; font-size: 1rem; font-weight: 550; }
+.overlap-guides {
+  position: absolute; grid-column: 2 / -1; grid-row: 2;
+  inset: 40px 0 calc(3 * var(--step)); pointer-events: none;
+  background: linear-gradient(to bottom, #a2cbe014 1px, transparent 1px) 0 0 / 100% 25%;
+  border-bottom: 1px solid #55708287;
+}
+.overlap-column {
+  grid-row: 2; position: relative; border: 0; padding: 0; min-width: 0;
+  background: transparent; color: var(--tone);
+  display: grid; grid-template-rows: minmax(0, 1fr) calc(3 * var(--step));
+  transition: opacity .18s, background .2s;
+}
+.overlap-column:disabled { opacity: .37; }
+.overlap-column.overlap-dim { opacity: .46; }
+.overlap-column:enabled:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  opacity: 1;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--tone), transparent 90%));
+  box-shadow: inset 0 -2px currentColor;
+}
+.overlap-space {
+  margin-top: 40px; display: flex; align-items: end; justify-content: center;
+}
+.overlap-bar {
+  display: block; position: relative; width: min(56%, 54px); height: var(--share);
+  border-radius: 5px 5px 0 0; transition: height .38s cubic-bezier(.25,.65,.3,1);
+  background: linear-gradient(to bottom, var(--tone), color-mix(in srgb, var(--tone), transparent 65%));
+}
+.overlap-bar strong {
+  position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%);
+  font-weight: 560; font-size: clamp(1.03rem, 3.4cqi, 1.45rem);
+}
+.overlap-dots {
+  display: grid; grid-template-rows: repeat(3, var(--step)); position: relative;
+  place-items: center;
+}
+.overlap-dots i {
+  position: relative; width: 11px; height: 11px; border-radius: 50%;
+  background: #2d465a;
+}
+.overlap-dots .overlap-lit {
+  background: currentColor;
+  box-shadow: 0 0 10px color-mix(in srgb, currentColor, transparent 60%);
+}
+.overlap-double .overlap-dots::before {
+  content: ""; position: absolute; left: calc(50% - 1.25px);
+  top: calc((var(--start) + .5) * var(--step));
+  width: 2.5px; height: calc(var(--length) * var(--step)); background: currentColor;
+}
+.overlap-caption {
+  padding-top: 14px; color: var(--mist); text-align: center; text-wrap: pretty; font-size: .8rem;
+}
+@container (max-width: 525px) {
+  .overlap-grid { grid-template-columns: 138px repeat(6, minmax(0, 1fr)); }
+  .overlap-rows > div { font-size: .76rem; padding-right: 7px; }
+  .overlap-rows strong { font-size: .84rem; }
+  .overlap-heading, .overlap-axis { font-size: .78rem; }
+}
+@container (max-width: 380px) {
+  .overlap-grid { grid-template-columns: 115px repeat(6, minmax(0, 1fr)); }
+  .overlap-heading, .overlap-axis, .overlap-rows > div, .overlap-rows strong { font-size: .69rem; }
+  .overlap-rows > div { padding-right: 3px; }
+  .overlap-dots i { width: 9px; height: 9px; }
+  .overlap-bar strong { font-size: .88rem; }
+  .overlap-bar { border-radius: 3px 3px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlap-column, .overlap-bar { transition: none; }
+}

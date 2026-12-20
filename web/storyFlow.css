@@ -37,6 +37,9 @@
 .flow-controls output { color: #f1f8ff; font-weight: 600; }
 .flow-stat ~ .story-actions .story-primary:disabled { opacity: .55; }
 .flow-stat ~ .story-actions .story-primary:disabled::after { display: none; }
+.flow-actions { gap: 8px; }
+.flow-actions button { padding-inline: clamp(11px, 1vw, 18px); font-size: .88rem; }
+.flow-actions .story-secondary:disabled { opacity: .5; }
 
 .flow-figure {
   display: grid;

@@ -111,7 +111,7 @@ function drawChart(svg, cells, eligibleCount, labels, metrics) {
   return options;
 }
 
-export function mountFlow({ copy, art, dataset, actions }) {
+export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
   copy.innerHTML = `
     <p class="story-kicker">指标反转 · 全部班级</p>
     <h2>换个指标，<br>结论会变吗？</h2>
@@ -126,7 +126,10 @@ export function mountFlow({ copy, art, dataset, actions }) {
         <output>1 档</output>
       </label>
     </div>
-    <div class="story-actions"><button type="button" class="story-primary"></button></div>`;
+    <div class="story-actions flow-actions">
+      <button type="button" class="story-primary"></button>
+      <button type="button" class="story-secondary">三项对照</button>
+    </div>`;
   art.innerHTML = `<div class="flow-figure">
     <svg class="flow-chart" role="group" aria-label="偏差判断流向，可点选流带或两侧分组"></svg>
     <div class="flow-summary"><span aria-live="polite"></span><button type="button" hidden>取消选择</button></div>
@@ -135,6 +138,7 @@ export function mountFlow({ copy, art, dataset, actions }) {
   const pair = copy.querySelector('select');
   const slider = copy.querySelector('input');
   const explore = copy.querySelector('.story-primary');
+  const track = copy.querySelector('.story-secondary');
   const svg = art.querySelector('.flow-chart');
   const summary = art.querySelector('.flow-summary span');
   const clear = art.querySelector('.flow-summary button');
@@ -155,7 +159,9 @@ export function mountFlow({ copy, art, dataset, actions }) {
       const note = examples ? '，包括学生 423 和 413' : '';
       summary.textContent = `${item.title} · ${item.ids.length} 人，占有效样本的 ${percent.format(item.ids.length / reversal.eligibleCount)}${note}`;
     } else {
-      summary.textContent = `${cells[6].studentIds.length} 人从低估变为高估，${cells[2].studentIds.length} 人从高估变为低估。`;
+      summary.textContent = settings.threshold >= 5
+        ? '两侧偏差都至少 5 档需要相差 10 档，1–10 档之间最多只差 9 档。'
+        : `${cells[6].studentIds.length} 人从低估变为高估，${cells[2].studentIds.length} 人从高估变为低估。`;
     }
   }
 
@@ -163,7 +169,7 @@ export function mountFlow({ copy, art, dataset, actions }) {
     selected = item;
     clear.hidden = !item;
     const count = item ? item.ids.length : reversal.count;
-    explore.disabled = !count;
+    explore.disabled = track.disabled = !count;
     explore.textContent = count ? `在分析页追踪这 ${count} 人` : '当前阈值下无人反转';
     highlight(item);
   }
@@ -219,11 +225,28 @@ export function mountFlow({ copy, art, dataset, actions }) {
   svg.addEventListener('focusin', event => highlight(findOption(event)));
   svg.addEventListener('focusout', () => highlight(selected));
   clear.addEventListener('click', () => select(null));
-  explore.addEventListener('click', () => actions.explore({
+  const cohort = () => ({
     ...settings, classId: null, mode: 'matrix', cellKey: selected?.cellKey,
     ids: selected ? selected.ids : [...reversal.ids],
-  }));
+  });
+  explore.addEventListener('click', () => actions.explore(cohort()));
+  track.addEventListener('click', () => {
+    actions.rememberFlow({
+      index: pair.selectedIndex, threshold: slider.value, key: selected?.cellKey,
+      side: selected?.side, category: selected?.category,
+    });
+    actions.track(cohort());
+  });
+  if (flowSettings) {
+    pair.selectedIndex = flowSettings.index;
+    slider.value = flowSettings.threshold;
+  }
   update();
+  if (flowSettings) {
+    const { key, side, category } = flowSettings;
+    select(options.find(item => key ? item.cellKey === key : side != null && item.side === side && item.category === category) || null);
+    actions.rememberFlow(null);
+  }
   const observer = new ResizeObserver(draw);
   observer.observe(svg);
   actions.cue(4, () => select(options.find(item => item.cellKey === '2-0') || null));
@@ -235,6 +258,11 @@ export function mountFlow({ copy, art, dataset, actions }) {
     slider.value = '1';
     pair.selectedIndex = 2;
     update();
+  });
+  actions.cue(17.5, () => {
+    pair.selectedIndex = 0;
+    update();
+    select(options.find(item => item.cellKey === '2-0') || null);
   });
   return () => observer.disconnect();
 }

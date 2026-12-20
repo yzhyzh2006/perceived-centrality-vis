@@ -270,6 +270,7 @@ export function createNetworkView(container, onSelect) {
   const classPickerInput = document.getElementById('network-class-view');
   const classPicker = classPickerInput.closest('.network-class-picker');
   let previewClass = null;
+  let preferredClass = null;
   let listedClasses = '';
   let currentScope = null;
   let layout = null;
@@ -315,6 +316,7 @@ export function createNetworkView(container, onSelect) {
 
   classPickerInput.addEventListener('change', () => {
     previewClass = classPickerInput.value;
+    preferredClass = previewClass;
     render(lastView);
   });
 
@@ -329,7 +331,10 @@ export function createNetworkView(container, onSelect) {
     const classes = [...countsByClass].sort(([firstId, firstCount], [secondId, secondCount]) =>
       secondCount - firstCount || firstId.localeCompare(secondId, 'zh-CN', { numeric: true })
     );
-    if (!countsByClass.has(previewClass)) previewClass = classes[0][0];
+    // Return to the user's class after inspecting an individual or undoing
+    // an intersection. The preview never changes the global sample.
+    if (countsByClass.has(preferredClass)) previewClass = preferredClass;
+    else if (!countsByClass.has(previewClass)) previewClass = classes[0][0];
 
     const signature = JSON.stringify(classes);
     if (signature !== listedClasses) {
@@ -383,7 +388,7 @@ export function createNetworkView(container, onSelect) {
   }
 
   chart.on('click', { seriesType: 'graph', dataType: 'node' }, ({ data }) => {
-    onSelect(selectedIds.size === 1 && selectedIds.has(data.id) ? [] : [data.id]);
+    onSelect([data.id], true);
   });
   chart.on('graphRoam', ({ zoom }) => {
     edgeDraw.stop();
@@ -462,7 +467,7 @@ export function createNetworkView(container, onSelect) {
 
     const isNewScope = scope !== currentScope || layout?.removedId !== (simulation?.id ?? null);
     currentScope = scope;
-    const hasSelection = !simulation && (selectedIds.size > 0 || view.selectionSource === 'comparison');
+    const hasSelection = !simulation && view.selectionSource != null;
     if (isNewScope) {
       const removedId = simulation?.id ?? null;
       layout = { ...networkLayout(original, originalEdges, removedId), removedId };
@@ -567,6 +572,7 @@ export function createNetworkView(container, onSelect) {
 
   return {
     render,
+    preferClass(classId) { preferredClass = classId; },
     resize() {
       brush.cancel();
       edgeDraw.stop();

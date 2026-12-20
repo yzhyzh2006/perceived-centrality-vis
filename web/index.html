@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="./story.css">
   <link rel="stylesheet" href="./storyBridge.css">
   <link rel="stylesheet" href="./storyFlow.css">
+  <link rel="stylesheet" href="./storyTrace.css">
+  <link rel="stylesheet" href="./overlap.css">
+  <link rel="stylesheet" href="./selectionTools.css">
   <link rel="stylesheet" href="./storyCommunity.css">
   <script defer src="./vendor/echarts-5.6.0/echarts.min.js"
     integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"></script>
@@ -56,7 +59,7 @@
       </button>
       <nav id="chapters" aria-label="导览章节">
         <a href="#atlas">网络全景</a><a href="#bridge">桥梁实验</a>
-        <a href="#flow">指标反转</a><a href="#community">跨社区联系</a>
+        <a href="#flow">指标反转</a><a href="#trace">三项对照</a><a href="#community">跨社区联系</a>
       </nav>
       <div class="chapter-arrows">
         <button id="tour-prev" aria-label="上一幕" title="上一幕（←）">
@@ -79,6 +82,8 @@
     <p>自评档位减去实际档位，正数表示高估，负数表示低估。换指标后偏差正负相反，且两边的绝对值都达到指定阈值，才计为反转。缺少自评的学生仍保留在关系网中。</p>
     <h3>如何阅读图谱？</h3>
     <p>点代表匿名学生，连线表示班内提名。全景中的空间位置只为排布，展开后按班级聚合。班内社区用 Louvain 方法在无向图上划分，移除实验则沿原始提名方向计算可达性。模拟结果只描述现有网络结构。</p>
+    <h3>三项对照怎么读？</h3>
+    <p>偏差轨迹中，每条线连接同一人的三项偏差，横向顺序不表示时间。零线以上为高估，以下为低估。反转重合图按三项均有评分的学生统计，每列只包含恰好符合该列组合的人。一个人可能在两项对照里反转，统计总人数时只算一次。</p>
     <h3>数据来源</h3>
     <p>Kovářík 等，<cite>Perception of own centrality in social networks</cite>。使用 Zenodo v3 匿名数据，许可为 CC BY 4.0。</p>
     <p class="method-links"><a href="https://zenodo.org/records/17818469" target="_blank" rel="noopener">原始数据 ↗</a>
@@ -92,10 +97,13 @@
           <h2 id="scope-name">当前范围</h2>
           <p id="scope-valid"></p>
         </div>
-        <button id="show-reversal" type="button" disabled>
-          <span>查看反转案例</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-        </button>
+        <div class="scope-actions">
+          <button id="show-reversal" type="button" disabled>
+            <span>查看反转案例</span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+          </button>
+          <button id="toggle-insights" type="button" aria-controls="insights" aria-expanded="false">展开关键发现</button>
+        </div>
       </header>
       <dl class="kpi-grid" aria-label="当前范围统计">
         <div class="kpi-card"><dt>学生数</dt><dd id="scope-students">—</dd></div>
@@ -110,7 +118,7 @@
           <dd class="kpi-note" id="reversal-base"></dd>
         </div>
       </dl>
-      <section class="insights" aria-labelledby="insights-title">
+      <section id="insights" class="insights" aria-labelledby="insights-title" hidden>
         <h2 id="insights-title">关键发现</h2>
         <div class="insight-grid">
           <article class="insight-card">
@@ -174,6 +182,7 @@
         </form>
       </section>
 
+      <div id="selection-tools"></div>
       <div class="chart-grid">
         <section class="panel chart-panel" aria-labelledby="scatter-title">
           <header class="chart-heading">

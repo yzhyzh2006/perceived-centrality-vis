@@ -1,12 +1,14 @@
 import { mountAtlas } from './storyAtlas.js';
 import { mountBridge } from './storyBridge.js';
 import { mountFlow } from './storyFlow.js';
+import { mountTrace } from './storyTrace.js';
 import { mountCommunity } from './storyCommunity.js';
 
 const chapters = [
   { name: 'atlas', mount: mountAtlas, duration: 12 },
   { name: 'bridge', mount: mountBridge, duration: 20 },
   { name: 'flow', mount: mountFlow, duration: 20 },
+  { name: 'trace', mount: mountTrace, duration: 22 },
   { name: 'community', mount: mountCommunity, duration: 18 },
 ];
 
@@ -32,6 +34,8 @@ export function createStory(dataset, showDashboard) {
   let previousTime;
   let frame;
   let edited = false;
+  let traceEntry;
+  let flowSettings;
 
   function playback(active) {
     playing = active;
@@ -59,9 +63,17 @@ export function createStory(dataset, showDashboard) {
         return;
       }
       history.replaceState(null, '', links[index + 1].hash);
+      flowSettings = null;
       mount(index + 1);
     }
     frame = requestAnimationFrame(tick);
+  }
+
+  function track(preset) {
+    // Store only IDs and analysis settings. Back/forward and reload can restore
+    // this particular group without putting students in the shared page URL.
+    history.pushState({ trace: preset }, '', '#trace');
+    route(true);
   }
 
   // Keep the selected chapter and its controls mounted during a drill-down.
@@ -73,7 +85,7 @@ export function createStory(dataset, showDashboard) {
     document.body.dataset.view = 'explore';
     byId('tour-link').removeAttribute('aria-current');
     byId('lab-link').setAttribute('aria-current', 'page');
-    showDashboard(preset);
+    showDashboard(preset, track);
     window.scrollTo(0, 0);
   }
 
@@ -94,6 +106,7 @@ export function createStory(dataset, showDashboard) {
     cues = [];
     edited = false;
     const chapter = chapters[index];
+    traceEntry = chapter.name === 'trace' ? history.state?.trace : null;
     story.dataset.chapter = chapter.name;
     byId('tour-link').href = links[index].hash;
     links.forEach((link, i) => {
@@ -107,10 +120,12 @@ export function createStory(dataset, showDashboard) {
     art.replaceChildren();
     const actions = {
       explore,
+      track,
+      rememberFlow: settings => { flowSettings = settings; },
       next: () => next.click(),
       cue: (seconds, callback) => cues.push({ seconds, callback, done: false }),
     };
-    unmount = chapter.mount({ copy, art, dataset, actions, origin });
+    unmount = chapter.mount({ copy, art, dataset, actions, origin, traceEntry, flowSettings });
     actions.cue(3, revealChart);
     if (!reducedMotion.matches) {
       copy.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
@@ -120,8 +135,8 @@ export function createStory(dataset, showDashboard) {
     window.scrollTo(0, 0);
   }
 
-  function route() {
-    if (location.hash === '#explore') return explore();
+  function route(force = false) {
+    if (location.hash === '#explore') return explore(history.state?.analysis);
     playback(false);
     lab.hidden = true;
     story.hidden = false;
@@ -129,11 +144,22 @@ export function createStory(dataset, showDashboard) {
     byId('lab-link').removeAttribute('aria-current');
     byId('tour-link').setAttribute('aria-current', 'page');
     const position = Math.max(0, links.findIndex(link => link.hash === location.hash));
-    if (position !== index) mount(position);
+    const groupChanged = chapters[position].name === 'trace' &&
+      JSON.stringify(history.state?.trace) !== JSON.stringify(traceEntry);
+    if (force || position !== index || groupChanged) mount(position);
     window.scrollTo(0, 0);
   }
 
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => route());
+  // A normal link back to the tour has no history state. Retain an ad hoc
+  // group while the active scene is still mounted.
+  byId('tour-link').addEventListener('click', event => {
+    if (story.hidden && traceEntry && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      history.pushState({ trace: traceEntry }, '', '#trace');
+      route();
+    }
+  });
   back.onclick = () => links[index - 1]?.click();
   next.onclick = () => links[index + 1]?.click();
   play.onclick = () => {
@@ -141,6 +167,7 @@ export function createStory(dataset, showDashboard) {
       history.replaceState(null, '', links[0].hash);
       mount(0);
     } else if (edited) {
+      flowSettings = null;
       mount(index);
     }
     playback(!playing);
