@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./storyBridge.css">
   <link rel="stylesheet" href="./storyFlow.css">
   <link rel="stylesheet" href="./storyTrace.css">
+  <link rel="stylesheet" href="./storyGaps.css">
   <link rel="stylesheet" href="./overlap.css">
   <link rel="stylesheet" href="./selectionTools.css">
   <link rel="stylesheet" href="./storyCommunity.css">
@@ -59,7 +60,8 @@
       </button>
       <nav id="chapters" aria-label="导览章节">
         <a href="#atlas">网络全景</a><a href="#bridge">桥梁实验</a>
-        <a href="#flow">指标反转</a><a href="#trace">三项对照</a><a href="#community">跨社区联系</a>
+        <a href="#flow">指标反转</a><a href="#trace">三项对照</a>
+        <a href="#gaps">偏差拆解</a><a href="#community">跨社区联系</a>
       </nav>
       <div class="chapter-arrows">
         <button id="tour-prev" aria-label="上一幕" title="上一幕（←）">
@@ -84,6 +86,10 @@
     <p>点代表匿名学生，连线表示班内提名。全景中的空间位置只为排布，展开后按班级聚合。班内社区用 Louvain 方法在无向图上划分，移除实验则沿原始提名方向计算可达性。模拟结果只描述现有网络结构。</p>
     <h3>三项对照怎么读？</h3>
     <p>偏差轨迹中，每条线连接同一人的三项偏差，横向顺序不表示时间。零线以上为高估，以下为低估。反转重合图按三项均有评分的学生统计，每列只包含恰好符合该列组合的人。一个人可能在两项对照里反转，统计总人数时只算一次。</p>
+    <h3>平均偏差为什么会抵消？</h3>
+    <p>平均偏差保留正负号，平均绝对偏差先取绝对值再平均。例如两人分别高估和低估 4 档，平均偏差是 0，平均绝对偏差仍是 4 档。偏差拆解只统计有自评和相应实际档位的人。切换指标或横轴会保留选中的人，换班会重新取样。</p>
+    <p>「实际 2–9 档」只选当前指标实际位置不在两端的学生，用来检查结论是否依赖第 1、10 档。选人后不重新排名。不同指标的两端可能是不同的人，比较时要留意所选样本。</p>
+    <p>社区对照在同一班内进行，默认选有效人数最多的两个社区。三项均用自评与三项实际档位齐全的同一批人。少于 5 人时提示小样本。社区划分与中心性来自同一张网络，组间差异不能说明因果。</p>
     <h3>数据来源</h3>
     <p>Kovářík 等，<cite>Perception of own centrality in social networks</cite>。使用 Zenodo v3 匿名数据，许可为 CC BY 4.0。</p>
     <p class="method-links"><a href="https://zenodo.org/records/17818469" target="_blank" rel="noopener">原始数据 ↗</a>
@@ -128,6 +134,16 @@
           <article class="insight-card">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="15" r="2.5"/><circle cx="19" cy="8" r="2.5"/><path d="M7.5 14c2-5 4.5-6 9-6M4 21h16"/></svg>
             <div><h3>有跨社区邻居的学生</h3><p id="insight-cross">—</p></div>
+          </article>
+          <article class="insight-card">
+            <div>
+              <h3 id="insight-coverage">缺少自评</h3>
+              <div class="coverage-path" role="group" aria-label="选中缺少自评的学生或他们提名的有自评者">
+                <button type="button" id="coverage-missing"></button>
+                <span id="coverage-direction"></span>
+                <button type="button" id="coverage-recipients"></button>
+              </div>
+            </div>
           </article>
         </div>
       </section>
@@ -198,7 +214,7 @@
           <div class="chart">
             <div id="scatter-view" class="plot-surface" role="group" aria-labelledby="scatter-title"></div>
           </div>
-          <p class="chart-footnote">点选一人，沿箭头从主指标（实心）读到对照指标（空心）。</p>
+          <p class="chart-footnote" id="scatter-note" aria-live="polite">点选一人，沿箭头从主指标（实心）读到对照指标（空心）。</p>
         </section>
         <section class="panel chart-panel" aria-labelledby="network-title">
           <header class="chart-heading">

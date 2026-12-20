@@ -4,6 +4,7 @@ import { createStory } from "./story.js";
 import { createSelectionTools } from "./selectionTools.js";
 import { createScatterView } from "./scatter.js";
 import { showGroupDetails } from "./groupDetails.js";
+import { summarizeCoverage } from "./coverage.js";
 
 const byId = (id) => document.getElementById(id);
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -201,11 +202,18 @@ function startDashboard(dataset, track) {
   let pendingComparison;
   let scopedNodes;
   let scopedEdges;
+  let coverage;
   let visibleIds;
   let reversalIds;
   const exampleButton = byId("show-reversal");
   const insights = byId("insights");
   const toggleInsights = byId("toggle-insights");
+  const missingButton = byId("coverage-missing");
+  const recipientButton = byId("coverage-recipients");
+  const scatterNote = byId("scatter-note");
+  const defaultNote = scatterNote.textContent;
+  missingButton.onclick = () => setSelection(coverage.missingIds, "tools");
+  recipientButton.onclick = () => setSelection(coverage.recipientIds, "tools");
   toggleInsights.onclick = () => {
     insights.hidden = !insights.hidden;
     toggleInsights.setAttribute("aria-expanded", String(!insights.hidden));
@@ -232,6 +240,28 @@ function startDashboard(dataset, track) {
     render();
   }
 
+  function renderCoverage() {
+    const { missingIds, recipientIds, involved, toRated } = coverage;
+    byId("insight-coverage").textContent = scopedEdges.length
+      ? `缺自评者涉及 ${involved}/${scopedEdges.length} 条提名`
+      : "当前范围内没有提名";
+    byId("coverage-direction").textContent = !missingIds.length ? "本范围内所有学生均有自评"
+      : toRated ? `提名 ${toRated} 次 →` : "未向有自评者发出提名";
+    for (const [button, ids, label, description] of [
+      [missingButton, missingIds, "缺自评", "缺少自评的学生"],
+      [recipientButton, recipientIds, "有自评", "受缺自评者提名的有自评学生"],
+    ]) {
+      button.hidden = !ids.length;
+      button.disabled = ids.length === state.selectedIds.size && ids.every(id => state.selectedIds.has(id));
+      button.textContent = `${label} ${ids.length} 人`;
+      button.title = `${button.disabled ? "已选中" : "选中"} ${ids.length} 名${description}`;
+      button.setAttribute("aria-label", button.title);
+    }
+    const absent = missingIds.filter(id => state.selectedIds.has(id)).length;
+    const note = absent ? `已选学生中有 ${absent} 人缺少自评，仅在关系网中显示为灰点。` : defaultNote;
+    if (scatterNote.textContent !== note) scatterNote.textContent = note;
+  }
+
   function updateScope() {
     classFilter.value = state.classId ?? "";
     communityFilter.replaceChildren(new Option("全部社区", ""));
@@ -246,6 +276,7 @@ function startDashboard(dataset, track) {
       (state.communityId === null || node.communityId === state.communityId));
     visibleIds = new Set(scopedNodes.map(({ id }) => id));
     scopedEdges = edges.filter(({ source, target }) => visibleIds.has(source) && visibleIds.has(target));
+    coverage = summarizeCoverage(scopedNodes, scopedEdges);
 
     state.selectedIds = new Set([...state.selectedIds].filter((id) => visibleIds.has(id)));
     if (state.selectedIds.size === 0 || state.selectionSource === "comparison") clearSelection();
@@ -328,6 +359,7 @@ function startDashboard(dataset, track) {
     };
     if (view.classId !== null) view.crossCommunityGroups = groupCrossCommunityReversals(view);
     renderOverview(view);
+    renderCoverage();
     tools.render(view);
     reversalIds = view.reversal.ids;
     const selectedExample = state.selectedIds.size === 1 && reversalIds.has(state.selectedIds.values().next().value);

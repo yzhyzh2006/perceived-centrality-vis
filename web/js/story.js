@@ -2,6 +2,7 @@ import { mountAtlas } from './storyAtlas.js';
 import { mountBridge } from './storyBridge.js';
 import { mountFlow } from './storyFlow.js';
 import { mountTrace } from './storyTrace.js';
+import { mountGaps } from './storyGaps.js';
 import { mountCommunity } from './storyCommunity.js';
 
 const chapters = [
@@ -9,6 +10,7 @@ const chapters = [
   { name: 'bridge', mount: mountBridge, duration: 20 },
   { name: 'flow', mount: mountFlow, duration: 20 },
   { name: 'trace', mount: mountTrace, duration: 22 },
+  { name: 'gaps', mount: mountGaps, duration: 26 },
   { name: 'community', mount: mountCommunity, duration: 18 },
 ];
 
@@ -98,14 +100,15 @@ export function createStory(dataset, showDashboard) {
     if (movement > 0) window.scrollBy({ top: movement, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
   }
 
-  function mount(position) {
+  function mount(position, restart = false) {
     const origin = unmount?.(chapters[position].name);
     index = position;
     elapsed = 0;
     previousTime = null;
     cues = [];
-    edited = false;
     const chapter = chapters[index];
+    const gapEntry = chapter.name === 'gaps' && !restart ? history.state?.gaps : null;
+    edited = Boolean(gapEntry);
     traceEntry = chapter.name === 'trace' ? history.state?.trace : null;
     story.dataset.chapter = chapter.name;
     byId('tour-link').href = links[index].hash;
@@ -122,10 +125,13 @@ export function createStory(dataset, showDashboard) {
       explore,
       track,
       rememberFlow: settings => { flowSettings = settings; },
+      rememberGaps: gaps => {
+        if (location.hash === '#gaps') history.replaceState({ gaps }, '');
+      },
       next: () => next.click(),
       cue: (seconds, callback) => cues.push({ seconds, callback, done: false }),
     };
-    unmount = chapter.mount({ copy, art, dataset, actions, origin, traceEntry, flowSettings });
+    unmount = chapter.mount({ copy, art, dataset, actions, origin, traceEntry, flowSettings, gapEntry });
     actions.cue(3, revealChart);
     if (!reducedMotion.matches) {
       copy.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
@@ -168,7 +174,7 @@ export function createStory(dataset, showDashboard) {
       mount(0);
     } else if (edited) {
       flowSettings = null;
-      mount(index);
+      mount(index, true);
     }
     playback(!playing);
   };

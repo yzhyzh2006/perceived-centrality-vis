@@ -147,6 +147,20 @@ button:disabled, select:disabled, input:disabled { cursor: default; }
 .insight-card > .icon { padding: 6px; width: 32px; height: 32px; border-radius: 10px; background: #e9f7f7; color: var(--accent-ink); }
 .insight-card h3 { font-size: .78rem; font-weight: 600; }
 .insight-card p { color: var(--secondary); font-size: .83rem; font-weight: 650; }
+.coverage-path { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; font-size: .78rem; color: var(--muted); }
+.coverage-path button {
+  min-height: 30px; padding: 3px 8px; border-radius: 7px; border: 1px solid #bad4d5;
+  font-weight: 600; color: var(--accent-ink); background: white; white-space: nowrap;
+}
+.coverage-path button:enabled:hover { background: #e2f5f3; border-color: var(--accent-ink); }
+.coverage-path button:disabled { background: var(--accent-ink); border-color: var(--accent-ink); color: white; }
+@media (min-width: 940px) {
+  .insight-grid { grid-template-columns: 1.1fr 1fr minmax(320px, 1.2fr); }
+}
+@media (max-width: 939px) {
+  .insight-card:last-child { grid-column: 1 / -1; }
+  .coverage-path button { min-height: 36px; }
+}
 #show-reversal {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 38px; padding: 6px 12px; border: 0; border-radius: 9px;
