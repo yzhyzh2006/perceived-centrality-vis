@@ -15,7 +15,7 @@ function drawAxes(svg, cohort) {
   const w = svg.clientWidth, h = svg.clientHeight;
   if (!w || !h) return;
   const compact = w < 470;
-  const start = compact ? 35 : 58, end = w - (compact ? 55 : 92);
+  const start = compact ? 35 : 58, end = w - (compact ? 67 : 92);
   const x = [start, (start + end) / 2, end];
   const y = value => 41 + (9 - value) * (h - 63) / 18;
   const tick = value => value > 0 ? '+' + value : String(value);
@@ -28,7 +28,10 @@ function drawAxes(svg, cohort) {
     <g transform="translate(${x[i]},0)">
       <text class="trace-heading" text-anchor="middle" y="19">${compact ? names[metric] : METRICS[metric]}</text>
       <line class="trace-axis" y1="${y(9)}" y2="${y(-9)}"/>
-      ${Array.from({ length: 19 }, (_, n) => `<circle cy="${y(9 - n)}" r="1.75" />`).join('')}
+      ${Array.from({ length: 19 }, (_, n) => {
+        const size = n % 3 === 0 ? 4 : 2;
+        return `<line class="trace-tick" x1="${-size}" x2="${size}" y1="${y(9 - n)}" y2="${y(9 - n)}"/>`;
+      }).join('')}
     </g>`).join('');
   const anchors = new Map();
   const paths = valid.map((node, i) => {
@@ -48,10 +51,16 @@ function drawAxes(svg, cohort) {
     }
     return `<path data-index="${i}" d="${d}"/>`;
   });
-  const width = compact ? 46 : 72;
+  const width = compact ? 58 : 76;
   svg.innerHTML = `
-    <rect x="${start}" y="${y(9)}" width="${end - start}" height="${y(0) - y(9)}" fill="#ff956707"/>
-    <rect x="${start}" y="${y(0)}" width="${end - start}" height="${y(0) - y(9)}" fill="#57beff08"/>
+    <defs>
+      <linearGradient id="trace-zones" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="${colors.over}" stop-opacity=".105"/>
+        <stop offset=".5" stop-color="${colors.equal}" stop-opacity=".015"/>
+        <stop offset="1" stop-color="${colors.under}" stop-opacity=".105"/>
+      </linearGradient>
+    </defs>
+    <rect x="${start}" y="${y(9)}" width="${end - start}" height="${y(-9) - y(9)}" fill="url(#trace-zones)"/>
     <g class="trace-grid">${grid}${guides}
       <text data-tick="9" x="${end + 13}" y="${y(9) + 4}" fill="${colors.over}">高估</text>
       <text data-tick="0" x="${end + 13}" y="${y(0) + 4}" fill="${colors.equal}">一致</text>
@@ -86,23 +95,31 @@ function drawAxes(svg, cohort) {
     foreground.innerHTML = highlighted.map(node => {
       const values = axes.map(axis => node.gaps[axis]);
       const color = colors[gapCategory(node.gaps[metric])];
-      const line = lines[valid.indexOf(node)];
-      const dots = values.map((value, i) => `
-        <g transform="translate(${x[i]},${y(value)})" style="--arrival:${i * 230}ms">
-          <circle class="trace-halo" r="8" fill="${color}" opacity=".17"/>
-          <circle r="4" fill="${color}" stroke="#f5fbff" stroke-width="1.3"/>
-          ${focus && i < 2 ? `<g class="trace-value">
-            <rect x="8" y="-10" width="30" height="20" rx="5" fill="#0b2237" stroke="#587289"/>
-            <text x="23" y="4" text-anchor="middle" fill="#edf7ff">${formatGap(value)}</text>
+      const index = valid.indexOf(node);
+      const curve = lines[index].getAttribute('d');
+      const dots = values.map((value, i) => {
+        // Put the reading on the other side of the departing curve. At the
+        // ends of the scale, pull it back inside the plotting area.
+        const below = value >= 8 || (value > -8 && values[i + 1] > value);
+        const dy = below ? 23 : -23;
+        return `<g transform="translate(${x[i]},${y(value)})" style="--arrival:${i * 245}ms">
+          <circle class="trace-halo" r="9" fill="${color}" opacity=".22"/>
+          <circle r="4.3" fill="${color}" stroke="#f5fbff" stroke-width="1.4"/>
+          ${focus && i < 2 ? `<g transform="translate(${i ? 0 : 21},${dy})">
+            <g class="trace-value">
+              <rect x="-15" y="-10" width="30" height="20" rx="5" fill="#0b1b2e" stroke="${color}" stroke-opacity=".65"/>
+              <text y="4" text-anchor="middle" fill="#edf7ff">${formatGap(value)}</text>
+            </g>
           </g>` : ''}
-        </g>`).join('');
-      const label = compact ? node.id : node.id + '  ' + formatGap(values[2]);
-      return `<path class="trace-lit" d="${line.getAttribute('d')}" stroke="${color}" pathLength="1"/>
-        ${replay ? `<path class="trace-spark" d="${line.getAttribute('d')}" pathLength="1"/>` : ''}
+        </g>`;
+      }).join('');
+      return `<path class="trace-underlay" d="${curve}" pathLength="1"/>
+        <path class="trace-lit" d="${curve}" stroke="${color}" pathLength="1"/>
+        ${replay ? `<path class="trace-spark" d="${curve}" pathLength="1"/>` : ''}
         ${dots}
-        <g transform="translate(${end + 7},${y(values[2])})">
-          <rect x="0" y="-12" height="24" width="${width}" fill="#0c2032" stroke="${color}" rx="6"/>
-          <text x="${width / 2}" y="4.5" text-anchor="middle" fill="${color}">${escapeHtml(label)}</text>
+        <g class="trace-end" data-index="${index}" transform="translate(${end + 7},${y(values[2])})">
+          <rect x="0" y="-13" height="26" width="${width}" fill="#0c2032" stroke="${color}" rx="6"/>
+          <text x="${width / 2}" y="4.5" text-anchor="middle" fill="#edf7ff">${escapeHtml(node.id)}<tspan dx="6" fill="${color}">${formatGap(values[2])}</tspan></text>
         </g>`;
     }).join('');
   }
@@ -247,7 +264,7 @@ function mountPaths(copy, art, cohort, explore, state) {
     const members = pinned ? [pinned] : filtered.length ? filtered : nodes;
     explore({ ids: members.map(n => n.id), metric: axes[0], comparisonMetric: axes[1], threshold: state.threshold });
   };
-  const hit = event => valid[event.target.dataset.index];
+  const hit = event => valid[event.target.closest('[data-index]')?.dataset.index];
   svg.onpointermove = event => {
     if (event.pointerType === 'touch' || pinned) return;
     const node = hit(event);
@@ -265,6 +282,7 @@ function mountPaths(copy, art, cohort, explore, state) {
     height = svg.clientHeight;
     const first = !plot;
     plot = drawAxes(svg, cohort);
+    if (first) svg.querySelector('.trace-paths').classList.add('trace-enter');
     show(first);
   }
   pinned = valid.find(node => node.id === state.pin);

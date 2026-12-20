@@ -39,6 +39,7 @@ export function mountGaps({ copy, art, dataset, actions, gapEntry }) {
         <small>每点 1 人</small>
       </div>
       <div class="gap-chart">
+        <div class="gap-mean" hidden><span></span></div>
         <div class="gap-columns" role="group" aria-label="选择一列学生"></div>
         <div class="gap-dots" aria-hidden="true"></div>
       </div>
@@ -157,6 +158,15 @@ export function mountGaps({ copy, art, dataset, actions, gapEntry }) {
       pressed(button, isSelected('sign', key));
     }
     get('.gap-legend small').textContent = chosen ? `共 ${all.valid.length} 人` : '每点 1 人';
+    // Bar centres, not their outer edges, represent integer scores.
+    const guide = get('.gap-mean');
+    guide.hidden = !n;
+    if (n) {
+      const fraction = byRank ? (s.actual - .5) / 10 : (s.signed + 9.5) / 19;
+      const value = byRank ? '实际均值 ' + fixed(s.actual) : '平均偏差 ' + signed(s.signed);
+      guide.style.setProperty('--mean', fraction * 100 + '%');
+      guide.firstElementChild.textContent = (chosen ? '选中组 · ' : '') + value + ' 档';
+    }
     plot.draw(all.valid, metric, byRank, chosen?.ids);
     for (const pick of picks) {
       const args = pick.value === 'middle' ? ['middle'] : ['absolute', Number(pick.value)];
@@ -211,7 +221,7 @@ export function mountGaps({ copy, art, dataset, actions, gapEntry }) {
       rows.innerHTML = Object.entries(labels).map(([key, label]) => `
         <div class="gap-metric"><strong>${label}</strong>${['A', 'B'].map((name, side) => `
           <button class="gap-grid" data-metric="${key}" data-side="${side}">
-            <span>${name}</span><span class="gap-track"><i></i></span>
+            <span>${name}</span><span class="gap-track"><span></span><i></i></span>
             <span></span><span></span><b></b>
           </button>`).join('')}
         </div>`).join('');

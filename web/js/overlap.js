@@ -31,6 +31,19 @@ function groupName(indices) {
     : '在「' + names.join('」和「') + '」中均反转';
 }
 
+// The tallest column changes with both the threshold and the cohort. Label
+// guides in people at an integer interval, with zero on the matrix baseline.
+function countGuides(peak) {
+  if (!peak) return '';
+  const power = 10 ** Math.floor(Math.log10(peak / 4));
+  const step = Math.max(1, [1, 2, 5, 10].find(n => n * power >= peak / 4) * power);
+  let markup = '';
+  for (let n = 0; n <= peak; n += step) {
+    markup += `<span style="bottom:${100 * n / peak}%"><b>${n}</b></span>`;
+  }
+  return markup;
+}
+
 function explanation(stats, threshold) {
   if (!stats.eligible) return '当前选择中没有三项评分都有效的学生。请切换范围或重新选择学生。';
   if (threshold >= 5) return `两边各偏差至少 ${threshold} 档且方向相反，两项实际档位至少相差 ${2 * threshold} 档。1 到 10 档之间最多只差 9 档。`;
@@ -74,17 +87,20 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
   const grid = art.querySelector('.overlap-grid');
   const totals = grid.querySelectorAll('.overlap-rows strong');
   const caption = art.querySelector('.overlap-caption');
-  let stats, selected, activeIds, tracked, focusIndex;
+  let stats, selected, activeIds, tracked, focusIndex, captionText;
 
   const columns = patterns.map((indices, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'overlap-column ' + (indices.length === 2 ? 'overlap-double' : 'overlap-single');
+    button.style.setProperty('--reach', (index + .5) * 100 + '%');
+    button.style.setProperty('--delay', index * 44 + 'ms');
     button.innerHTML = `
       <span class="overlap-space"><span class="overlap-bar">
         <strong></strong><span class="overlap-people" aria-hidden="true"></span>
       </span></span>
       <span class="overlap-dots">
+        ${indices.map(i => `<span class="overlap-arm" style="--row:${i}"></span>`).join('')}
         ${pairs.map((_, i) => `<i class="${indices.includes(i) ? 'overlap-lit' : ''}"></i>`).join('')}
       </span>`;
     if (indices.length === 2) {
@@ -98,7 +114,9 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
       };
       renderSelection();
     });
-    button.onpointerenter = button.onfocus = () => { if (!button.disabled) highlight(index); };
+    button.onpointerenter = button.onfocus = event => {
+      if (!button.disabled && event.pointerType !== 'touch') highlight(index, true);
+    };
     button.onpointerleave = button.onblur = () => highlight(focusIndex);
     grid.append(button);
     return button;
@@ -108,11 +126,16 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
   const bars = columns.map(column => column.querySelector('.overlap-bar'));
   const people = columns.map(column => column.querySelector('.overlap-people'));
 
-  function highlight(index) {
+  function highlight(index, preview = false) {
     const group = stats.groups[index];
+    for (const [i, column] of columns.entries()) {
+      column.classList.toggle('overlap-reading', index === i);
+    }
     totals.forEach((cell, i) => {
       cell.parentElement.classList.toggle('overlap-relevant', !!group && group.indices.includes(i));
     });
+    grid.classList.toggle('overlap-read-single', group?.indices.length === 1);
+    caption.textContent = preview && group ? `${group.ids.length} 人${groupName(group.indices)}。` : captionText;
   }
 
   function renderSelection() {
@@ -136,13 +159,13 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
       }
     }
     focusIndex = state.pin ? stats.groups.findIndex(group => group.ids.includes(state.pin)) : selected;
-    highlight(focusIndex);
     reset.hidden = !tracked;
     const group = stats.groups[focusIndex];
     const partial = tracked && columns.some(button => button.querySelector('small'));
-    caption.textContent = partial
+    captionText = partial
       ? '柱内每点 1 人，白点代表选中者，小圆标显示选中人数。下方亮点表示反转组合。'
       : '柱内每点 1 人。下方亮点表示反转组合，点击任一列追踪这批学生。';
+    highlight(focusIndex);
     if (state.pin) {
       detail.textContent = group ? `学生 ${state.pin} ${groupName(group.indices)}，位于第 ${focusIndex + 1} 列（共 ${group.ids.length} 人）。`
         : `学生 ${state.pin} 在当前阈值下未反转。降低阈值或切回偏差轨迹可继续查看。`;
@@ -202,6 +225,7 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
   function update() {
     const before = stats && motionOK() && anchors();
     const threshold = slider.valueAsNumber;
+    slider.style.setProperty('--fill', (threshold - 1) * 12.5 + '%');
     state.threshold = threshold;
     stats = overlapGroups(cohort.nodes, threshold);
     slider.disabled = !stats.eligible;
@@ -216,12 +240,13 @@ export function mountOverlap({ copy, art, actions, cohort, state }) {
     grid.querySelector('.overlap-heading.overlap-double').textContent = `两组 · ${repeated} 人`;
     grid.querySelector('.overlap-heading.overlap-single').textContent = `仅一组 · ${ids.length - repeated} 人`;
     totals.forEach((el, i) => { el.textContent = stats.totals[i]; });
-    const peak = Math.max(1, ...groups.map(group => group.ids.length));
+    const peak = Math.max(...groups.map(group => group.ids.length));
+    grid.querySelector('.overlap-guides').innerHTML = countGuides(peak);
     columns.forEach((column, i) => {
       const group = groups[i];
       const size = group.ids.length;
       column.disabled = !size;
-      column.style.setProperty('--share', size / peak * 100 + '%');
+      column.style.setProperty('--share', peak ? size / peak * 100 + '%' : '0%');
       people[i].replaceChildren(...group.ids.map(id => {
         const dot = document.createElement('i');
         dot.dataset.id = id;

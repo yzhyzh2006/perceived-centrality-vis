@@ -35,12 +35,17 @@ export function createGapPlot(plot, select) {
     bins.forEach((bin, index) => {
       const rows = Math.ceil(bin.members.length / across);
       const y = i => height - (i + .5) * rowStep;
-      columns.children[index].style.setProperty('--stack', (rows ? height - y(rows - 1) + diameter / 2 : 0) + 'px');
+      const button = columns.children[index];
+      button.style.setProperty('--stack', (rows ? height - y(rows - 1) + diameter / 2 : 0) + 'px');
+      // A sweep from zero outwards for signed gaps, and left to right for ranks.
+      const delay = (byRank ? index : Math.abs(bin.value)) * 27;
+      button.style.setProperty('--delay', delay + 'ms');
       bin.members.forEach((node, i) => {
         const row = Math.floor(i / across);
         const rowLength = Math.min(across, bin.members.length - row * across);
         const x = (index + .5) * band + (i % across - (rowLength - 1) / 2) * step;
         const dot = dots.get(node.id);
+        dot.style.setProperty('--delay', (delay + Math.min(6, row) * 18) + 'ms');
         dot.style.transform = `translate(${x}px,${y(row)}px)`;
         dot.dataset.sign = gapCategory(node.gaps[metric]);
         dot.classList.toggle('gap-muted', !!selected && !selected.has(node.id));
@@ -54,6 +59,8 @@ export function createGapPlot(plot, select) {
     byRank = rank;
     selected = ids;
     bins = gapBins(nodes, metric, byRank);
+    layer.classList.toggle('gap-dense', nodes.length > 120);
+    plot.classList.toggle('has-selection', !!ids);
     const visible = new Set(nodes.map(n => n.id));
     for (const [id, dot] of dots) {
       if (!visible.has(id)) { dot.remove(); dots.delete(id); }
@@ -72,10 +79,13 @@ export function createGapPlot(plot, select) {
       const count = bin.members.length;
       button.type = 'button';
       button.disabled = !count;
+      button.classList.toggle('gap-included', !!ids && bin.members.some(n => ids.has(n.id)));
       button.dataset.sign = byRank ? 'rank' : gapCategory(bin.value);
       button.setAttribute('aria-label', describe(bin));
       button.setAttribute('aria-pressed', String(!!count && count === ids?.size && bin.members.every(n => ids.has(n.id))));
-      button.innerHTML = `<b>${count || ''}</b><span>${byRank ? bin.value : formatGap(bin.value)}</span>`;
+      // Keep each count in place while selection or the metric changes.
+      if (!button.firstElementChild) button.innerHTML = `<b></b><span>${byRank ? bin.value : formatGap(bin.value)}</span>`;
+      button.firstElementChild.textContent = count || '';
       button.onpointerenter = button.onfocus = () => { note.textContent = describe(bin); };
       button.onpointerleave = button.onblur = resetNote;
       button.onclick = () => select(rank ? 'rank' : 'gap', bin.value);

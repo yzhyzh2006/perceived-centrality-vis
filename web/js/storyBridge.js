@@ -24,8 +24,11 @@ const communities = [
 
 // Both real, directed paths have no alternate route after removing the middle student.
 const routes = { 423: ['426', '423', '372'], 413: ['381', '413', '526'] };
+// Keep the example path, including the pair cut off by removing 423, in frame.
+// The camera always transforms the entire graph, never individual communities.
+const closeups = { 423: [387, 287, 1.43], 413: [221, 223, 1.85] };
 const labels = {
-  423: [0, -34], 413: [0, -33], 426: [-35, 6], 439: [-36, 6],
+  423: [-49, -12], 413: [-5, -33], 426: [-35, 6], 439: [-36, 6],
   372: [30, 24], 381: [-33, 3], 526: [-36, 4],
 };
 const smallPair = new Set(['426', '439']);
@@ -43,8 +46,8 @@ function edgePath({ source, target }, reciprocal) {
 
 function graphMarkup(nodes, edges) {
   const regions = communities.map(({ color, label, shape }, index) => `
-    <g fill="${color}">
-      <path d="${shape}" fill-opacity=".048" stroke="${color}" stroke-opacity=".25" stroke-dasharray="4 5"/>
+    <g fill="${color}" class="bridge-region">
+      <path d="${shape}" fill-opacity=".055" stroke="${color}" stroke-opacity=".32" stroke-dasharray="4 5"/>
       <text x="${label[0]}" y="${label[1]}" class="bridge-community">社区 ${index + 1}</text>
     </g>`).join('');
   const directions = new Set(edges.map(e => e.source + '-' + e.target));
@@ -52,7 +55,7 @@ function graphMarkup(nodes, edges) {
     const { source, target } = edge;
     const twin = smallPair.has(source) && smallPair.has(target);
     const path = edgePath(edge, directions.has(target + '-' + source));
-    return `<path d="${path}" class="bridge-edge${twin ? ' bridge-pair' : ''}"/>`;
+    return `<path pathLength="1" d="${path}" class="bridge-edge${twin ? ' bridge-pair' : ''}"/>`;
   }).join('');
   const dots = nodes.map(node => {
     const { id } = node;
@@ -84,12 +87,27 @@ function graphMarkup(nodes, edges) {
         <path d="M0 0 L8 4 L0 8Z" fill="#85fce0"/>
       </marker>
     </defs>
-    ${regions}<g>${links}</g><g>${dots}</g>
+    <g class="bridge-camera">
+      <g class="bridge-regions">${regions}</g>
+      <g>${links}</g>
+      <g class="bridge-route" aria-hidden="true">
+        <path pathLength="1"/><path pathLength="1"/>
+      </g>
+      <g class="bridge-impact" aria-hidden="true">
+        <path class="bridge-island" d="M327 363 Q345 341 382 352 C424 359 465 401 444 439 Q375 457 327 396 Q313 376 327 363Z"/>
+        <path class="bridge-leader"/>
+        <text></text>
+      </g>
+      <g class="bridge-target" aria-hidden="true">
+        <circle r="23" pathLength="100" stroke-dasharray="12 13" stroke-dashoffset="18.5"/>
+      </g>
+      <g>${dots}</g>
+    </g>
   </svg>`;
 }
 
 // The same 38 students travel from their last canvas positions into the SVG.
-function unfoldClass(graph, dots, origin) {
+function unfoldClass(graph, dots, origin, animate) {
   const matrix = graph.getScreenCTM()?.inverse();
   if (!matrix) return;
   for (const dot of dots) {
@@ -97,13 +115,18 @@ function unfoldClass(graph, dots, origin) {
     const start = origin.get(id)?.matrixTransform(matrix);
     if (!start) continue;
     const [x, y] = positions[id];
-    dot.animate([
+    animate(dot, [
       { transform: `translate(${start.x - x}px, ${start.y - y}px) scale(.5)` },
       { transform: 'translate(0,0) scale(1)' },
     ], { duration: 850, easing: 'cubic-bezier(.22,.67,.2,1)' });
   }
-  for (const layer of graph.querySelectorAll(':scope > g:not(:last-child), .bridge-id')) {
-    layer.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, {}], { duration: 950 });
+  // The atlas may have spread a few points outside the destination viewBox.
+  // Let them travel across its edge until the camera settles.
+  graph.classList.add('bridge-entering');
+  animate(graph.querySelector('.bridge-regions'), [{ opacity: 0 }, { opacity: 0, offset: .5 }, {}],
+    { duration: 950 }, () => graph.classList.remove('bridge-entering'));
+  for (const label of graph.querySelectorAll('.bridge-id')) {
+    animate(label, [{ opacity: 0 }, {}], { delay: 520, duration: 430 });
   }
 }
 
@@ -119,17 +142,19 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
   const experiments = new Map(Object.keys(routes).map(id => [id, simulateRemoval(nodes, edges, id)]));
   let selected = '423';
   let removed = false;
+  let zoomed = false;
 
   copy.innerHTML = `
     <p class="story-kicker">桥梁实验 · 班级 71</p>
     <h2>同为第 10 档，<br>谁更难替代？</h2>
-    <p class="story-lede">两人的介数都在第 10 档，特征向量中心性都在第 1 档。换个指标，两人都从低估自己变成高估自己。</p>
+    <p class="story-lede">两人的介数都在第 10 档，特征向量中心性都在第 1 档。他们都低估了前者，高估了后者。</p>
     <div class="bridge-picker" role="group" aria-label="选择模拟移除的学生">
       ${['423', '413'].map(id => `<button type="button" data-candidate="${id}">学生 ${id}<span>自评 ${roster.get(id).perceivedDecile} 档</span></button>`).join('')}
     </div>
     <div class="bridge-result" aria-live="polite">
       <p>其余 ${nodes.length - 1} 人之间的有向可达对</p>
       <div class="bridge-count"></div>
+      <div class="bridge-retained" aria-hidden="true"><i></i></div>
       <p class="bridge-description"></p>
     </div>
     <div class="story-actions">
@@ -138,14 +163,27 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
     </div>`;
   art.innerHTML = `
     <figure class="bridge-figure">
-      <div class="bridge-key"><span class="bridge-size"></span><span>颜色区分社区 · 箭头指向被提名者 · 点选查看学生</span></div>
+      <div class="bridge-key">
+        <span class="bridge-size"></span><span>颜色区分社区 · 箭头指向被提名者</span>
+        <button class="bridge-zoom" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21M7 10H13"/><path class="bridge-plus" d="M10 7V13"/></svg>
+          <span>放大路径</span>
+        </button>
+      </div>
       ${graphMarkup(nodes, edges)}
       <figcaption class="bridge-caption"></figcaption>
     </figure>`;
 
   const graph = art.querySelector('.bridge-map');
   const dots = [...graph.querySelectorAll('.bridge-node')];
+  const byId = new Map(dots.map(dot => [dot.dataset.student, dot]));
   const links = [...graph.querySelectorAll('.bridge-edge')];
+  const camera = graph.querySelector('.bridge-camera');
+  const targetRing = graph.querySelector('.bridge-target');
+  const zoom = art.querySelector('.bridge-zoom');
+  const route = [...graph.querySelectorAll('.bridge-route path')];
+  const impact = graph.querySelector('.bridge-impact');
+  const retained = copy.querySelector('.bridge-retained i');
   const caption = art.querySelector('.bridge-caption');
   const toggle = copy.querySelector('.bridge-remove');
   const candidates = copy.querySelectorAll('[data-candidate]');
@@ -153,6 +191,75 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
     classId: '71', metric: 'betweenness', comparisonMetric: 'eigenvector',
     threshold: 1, ids: [id], mode: 'matrix', source: 'search',
   });
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const animations = new Set();
+  function animate(element, keyframes, options, finish) {
+    const animation = element.animate(keyframes, { fill: 'backwards', ...options });
+    animations.add(animation);
+    animation.onfinish = () => {
+      animations.delete(animation);
+      finish?.();
+    };
+  }
+  function stop() {
+    for (const animation of animations) animation.cancel();
+    animations.clear();
+    graph.classList.remove('bridge-entering');
+  }
+  reduced.addEventListener('change', stop);
+
+  function framePath(active) {
+    zoomed = active;
+    const [x, y, scale] = closeups[selected];
+    camera.style.transform = zoomed ? `translate(${395 - x * scale}px,${239 - y * scale}px) scale(${scale})` : 'none';
+    graph.classList.toggle('bridge-close', zoomed);
+    zoom.setAttribute('aria-pressed', String(zoomed));
+    zoom.querySelector('span').textContent = zoomed ? '查看全班' : '放大路径';
+  }
+
+  // Align the reveal to the actual direction of the two nominations. The
+  // second segment starts when the first reaches the highlighted student.
+  function tracePath(entry, breaking) {
+    if (reduced.matches) return;
+    const intro = entry && origin;
+    const delay = intro ? 1150 : entry ? 540 : 250;
+    if (intro) unfoldClass(graph, dots, origin, animate);
+    if (entry) {
+      for (const link of links) {
+        animate(link, [
+          { opacity: 0, strokeDasharray: '1 1', strokeDashoffset: 1 },
+          { strokeDasharray: '1 1', strokeDashoffset: 0 },
+        ], { duration: 630, delay: intro ? 575 : 0, easing: 'ease-out' });
+      }
+    }
+    if (!removed) {
+      routes[selected].forEach((id, i) => {
+        const halo = byId.get(id).querySelector('.bridge-ring');
+        animate(halo, [
+          { transform: 'scale(.68)', opacity: .95 },
+          { transform: 'scale(1.66)', opacity: .4, offset: .52 },
+          { transform: 'scale(1)' },
+        ], { duration: 600, delay: delay + i * 420 });
+      });
+      route.forEach((path, i) => animate(path, [
+        { strokeDashoffset: 1, opacity: 0 },
+        { strokeDashoffset: .86, opacity: 1, offset: .14 },
+        { strokeDashoffset: 0 },
+      ], { duration: 440, delay: delay + i * 420 }));
+    } else {
+      if (breaking) route.forEach((path, i) => animate(path, [
+        { strokeDashoffset: 0, opacity: 1, stroke: '#ffad8a' },
+        { strokeDashoffset: i ? -1 : 1, opacity: 0, stroke: '#ffad8a' },
+      ], { duration: 430, easing: 'ease-in' }));
+      animate(impact, [{ opacity: 0 }, { opacity: 1 }], { delay: 440, duration: 380 });
+    }
+    const circle = targetRing.querySelector('circle');
+    animate(circle, [
+      { transform: 'scale(2.1) rotate(-38deg)', opacity: 0 },
+      { transform: 'scale(1) rotate(0deg)', opacity: 1 },
+    ], { duration: 670, delay: entry ? delay - 220 : 0, easing: 'cubic-bezier(.22,.67,.2,1)' });
+  }
 
   function showRoute() {
     const [start, via, end] = routes[selected];
@@ -166,43 +273,58 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
     caption.textContent = `学生 ${node.id} · ${self} · 入度 ${node.indegree} · 介数 ${node.actualDeciles.betweenness} 档 · 特征向量 ${node.actualDeciles.eigenvector} 档`;
   }
 
-  function render(id, simulate) {
+  function render(id, simulate, { entry = false, focus = zoomed } = {}) {
+    stop();
+    const breaking = simulate && id === selected && !removed;
     selected = id;
     removed = simulate;
     const { before, after, edges: remainingEdges, nodes: remainingNodes } = experiments.get(id);
     const [start, , end] = routes[id];
     const cutPair = id === '423' && removed;
+    const lost = before.pairs - after.pairs;
     graph.classList.toggle('bridge-cut', cutPair);
     graph.classList.toggle('bridge-removed', removed);
+    const [x, y] = positions[id];
+    targetRing.style.transform = `translate(${x}px, ${y}px)`;
+    framePath(focus);
     for (const button of candidates) {
       button.setAttribute('aria-pressed', String(button.dataset.candidate === id));
     }
     dots.forEach(dot => {
       const student = dot.dataset.student;
       dot.classList.toggle('bridge-current', student === id);
+      dot.classList.toggle('bridge-end', student === end);
       dot.classList.toggle('bridge-waypoint', student === start || student === end || (id === '423' && student === '439'));
       dot.tabIndex = student === id ? 0 : -1;
     });
     links.forEach((link, index) => {
       const { source, target } = edges[index];
-      const onRoute = (source === start && target === id) || (source === id && target === end);
+      if (source === start && target === id) route[0].setAttribute('d', link.getAttribute('d'));
+      if (source === id && target === end) route[1].setAttribute('d', link.getAttribute('d'));
       link.classList.toggle('bridge-adjacent', source === id || target === id);
-      link.classList.toggle('bridge-trace', onRoute);
     });
+    const note = impact.querySelector('text');
+    note.setAttribute('x', cutPair ? 295 : 175);
+    note.setAttribute('y', cutPair ? 425 : 266);
+    note.setAttribute('text-anchor', cutPair ? 'end' : 'start');
+    note.textContent = !removed ? '' : cutPair ? `${smallPair.size} 人仍相连` : `${lost} 人无法到达`;
+    impact.querySelector('.bridge-leader').setAttribute('d', cutPair ? 'M304 419h23l16 -14' : 'M173 261h-12l-11 13');
     art.querySelector('.bridge-size').textContent = removed
-      ? `${remainingNodes.length} 人 · ${remainingEdges.length} 条提名`
-      : `${nodes.length} 人 · ${edges.length} 条提名`;
+      ? `全班 ${remainingNodes.length} 人 · ${remainingEdges.length} 条提名`
+      : `全班 ${nodes.length} 人 · ${edges.length} 条提名`;
+    retained.style.transform = `scaleX(${removed ? after.pairs / before.pairs : 1})`;
     copy.querySelector('.bridge-count').innerHTML = removed
-      ? `<span>${before.pairs} →</span> ${after.pairs} <small>减少 ${before.pairs - after.pairs} 对</small>`
+      ? `<span>${before.pairs} →</span> ${after.pairs} <small>减少 ${lost} 对 · ${(lost / before.pairs * 100).toFixed(1)}%</small>`
       : `${before.pairs} <small>对</small>`;
     const explanation = id === '423'
       ? `426 与 439 仍彼此相连，却和另外 ${after.largest} 人分开了。`
-      : `失去的 ${before.pairs - after.pairs} 对都以 526 为终点。忽略方向，${after.largest} 人仍连成一片。`;
+      : `失去的 ${lost} 对都以 526 为终点。忽略方向，${after.largest} 人仍连成一片。`;
     copy.querySelector('.bridge-description').textContent = removed
       ? explanation : '沿提名箭头从一人走到另一人，就算一对。途中可以经过其他人。';
     toggle.textContent = removed ? `恢复学生 ${id}` : `模拟移除 ${id}`;
     toggle.setAttribute('aria-pressed', String(removed));
     showRoute();
+    tracePath(entry, breaking);
   }
 
   function chooseStudent(id) {
@@ -213,6 +335,7 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
   for (const button of candidates) {
     button.addEventListener('click', () => render(button.dataset.candidate, removed));
   }
+  zoom.addEventListener('click', () => framePath(!zoomed));
   toggle.addEventListener('click', () => render(selected, !removed));
   copy.querySelector('.story-primary').addEventListener('click', () => openProfile(selected));
   for (const [index, dot] of dots.entries()) {
@@ -220,7 +343,14 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
     const inspect = () => showDetails(roster.get(id));
     dot.addEventListener('pointerenter', inspect);
     dot.addEventListener('pointerleave', showRoute);
-    dot.addEventListener('focus', inspect);
+    dot.addEventListener('focus', () => {
+      if (zoomed && dot.matches(':focus-visible')) {
+        const view = graph.getBoundingClientRect();
+        const rect = dot.querySelector('.bridge-core').getBoundingClientRect();
+        if (rect.left < view.left || rect.right > view.right || rect.top < view.top || rect.bottom > view.bottom) framePath(false);
+      }
+      inspect();
+    });
     dot.addEventListener('blur', showRoute);
     dot.addEventListener('click', () => chooseStudent(id));
     dot.addEventListener('keydown', event => {
@@ -238,15 +368,26 @@ export function mountBridge({ copy, art, dataset, actions, origin }) {
       }
     });
   }
-  render('423', false);
-  if (origin) unfoldClass(graph, dots, origin);
-  actions.cue(5, () => render('423', true));
-  actions.cue(10, () => render('413', false));
-  actions.cue(14, () => render('413', true));
-  function cleanup() {}
-  cleanup.anchors = () => new Map(dots.filter(dot => !removed || dot.dataset.student !== selected).map(dot => {
-    const { x, y, width, height } = dot.querySelector('.bridge-core').getBoundingClientRect();
-    return [dot.dataset.student, { x: x + width / 2, y: y + height / 2, color: dot.style.getPropertyValue('--cluster') }];
-  }));
+  render('423', false, { entry: true });
+  actions.cue(5, () => render('423', true, { focus: true }));
+  actions.cue(10, () => render('413', false, { focus: false }));
+  actions.cue(14, () => render('413', true, { focus: true }));
+  function cleanup() {
+    stop();
+    reduced.removeEventListener('change', stop);
+  }
+  cleanup.anchors = () => {
+    const view = graph.getBoundingClientRect();
+    const points = new Map();
+    for (const dot of dots) {
+      const id = dot.dataset.student;
+      if (removed && id === selected) continue;
+      const rect = dot.querySelector('.bridge-core').getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      if (x < view.left || x > view.right || y < view.top || y > view.bottom) continue;
+      points.set(id, { x, y, color: getComputedStyle(dot).color });
+    }
+    return points;
+  };
   return cleanup;
 }

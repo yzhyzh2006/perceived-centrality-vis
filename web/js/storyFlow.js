@@ -62,8 +62,8 @@ function createFlowChart(svg) {
     const color = colors[start.category];
     const fill = flips ? `url(#ribbon-${start.category})` : color;
     const label = flips ? `<g class="flow-badge">
-      <rect x="-23" y="-12" width="46" height="24" rx="6" fill="#0c1d31" stroke="${color}"/>
-      <text class="flow-count" fill="${color}" y="4" text-anchor="middle"></text>
+      <rect x="-25" y="-13" width="50" height="26" rx="7" fill="#0b192d" stroke="${color}"/>
+      <text class="flow-count" fill="${color}" y="4.5" text-anchor="middle"></text>
     </g>` : '';
     return group(band, `<path class="flow-band${flips ? ' is-reversal' : ''}" fill="${fill}"/>
       <path fill="none" stroke="transparent" stroke-width="10"/>
@@ -77,16 +77,20 @@ function createFlowChart(svg) {
       <g>
         <rect y="-21" height="42" fill="transparent"/>
         <text y="-4" text-anchor="${side ? 'start' : 'end'}" fill="${colors[category]}"><tspan></tspan><tspan dy="20" class="flow-total"></tspan></text>
-      </g>`);
+      </g>
+      <path class="flow-splits"/>`);
   });
   svg.innerHTML = `<defs>${[0, 2].map(from => `
     <linearGradient id="ribbon-${from}" x1="0" x2="1" y1="0" y2="0">
-      <stop stop-color="${colors[from]}"/><stop offset="1" stop-color="${colors[2 - from]}"/>
+      <stop offset=".45" stop-color="${colors[from]}"/><stop offset=".87" stop-color="${colors[2 - from]}"/>
     </linearGradient>`).join('')}</defs>
     <text y="23" class="flow-heading"></text>
     <text y="23" text-anchor="end" class="flow-heading"></text>
-    ${ribbons.join('')}${nodes.join('')}`;
+    <g class="flow-direction" aria-hidden="true"><path/><text y="22" text-anchor="middle"/></g>
+    <g class="flow-streams">${ribbons.join('')}</g>${nodes.join('')}`;
   const headings = svg.querySelectorAll('.flow-heading');
+  const direction = svg.querySelector('.flow-direction');
+  const total = direction.querySelector('text');
   svg.querySelectorAll('[data-flow]').forEach(element => {
     options[Number(element.dataset.flow)].element = element;
   });
@@ -99,9 +103,19 @@ function createFlowChart(svg) {
     const gap = Math.min(40, height * .084);
     const space = Math.max(0, height - 74 - gap * 2);
     const inset = width < 460 ? 9 : 14;
-    const headingInset = width < 360 ? 0 : margin - 2;
+    const headingInset = width < 425 ? 0 : margin - 2;
     headings[0].setAttribute('x', headingInset);
     headings[1].setAttribute('x', width - headingInset);
+    // Direction and denominator are shared by all nine strips. Leave enough
+    // space for the two longest metric names, even when the captions swap.
+    const left = headingInset + headings[0].textContent.length * 16 + 12;
+    const right = width - headingInset - headings[1].textContent.length * 16 - 12;
+    const center = (left + right) / 2;
+    const showCount = right - left >= 146;
+    total.setAttribute('x', center);
+    total.style.display = showCount ? '' : 'none';
+    direction.querySelector('path').setAttribute('d', right - left < 22 ? '' :
+      `M${left} 17${showCount ? ` H${center - 36} M${center + 36} 17` : ''} H${right} m-5 -4 5 4 -5 4`);
     for (const side of [0, 1]) {
       let y = 52;
       for (const category of topDown) {
@@ -110,9 +124,18 @@ function createFlowChart(svg) {
           sum + weights[side ? other * 3 + category : category * 3 + other], 0);
         node.offset = y;
         const x = side ? width - margin : margin;
-        const [rail, label] = node.element.children;
+        const [rail, label, splits] = node.element.children;
         node.element.setAttribute('transform', `translate(${x} ${y})`);
         rail.setAttribute('height', size);
+        // Only mark real, interior boundaries. The cumulative heights use
+        // the same interpolated counts as the strips during a threshold drag.
+        let cursor = 0, marks = '';
+        for (const other of topDown) {
+          const part = weights[side ? other * 3 + category : category * 3 + other] * space;
+          if (part > 1 && cursor > 1) marks += `M-3 ${cursor}h6`;
+          cursor += part;
+        }
+        splits.setAttribute('d', marks);
         label.setAttribute('transform', `translate(0 ${size / 2})`);
         const [hit, text] = label.children;
         hit.setAttribute('x', side ? -5 : -margin);
@@ -136,6 +159,7 @@ function createFlowChart(svg) {
   }
 
   function update(cells, eligibleCount, labels, metrics) {
+    total.textContent = eligibleCount + ' 人';
     for (const [i, heading] of headings.entries()) heading.textContent = metrics[i];
     for (const band of bands) {
       band.ids = cells[band.index].studentIds;
@@ -236,7 +260,7 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
   art.innerHTML = `<div class="flow-figure">
     <svg class="flow-chart" role="group" aria-label="偏差判断流向，可点选流带或两侧分组"></svg>
     <div class="flow-summary"><span aria-live="polite"></span><button type="button" hidden>取消选择</button></div>
-    <p class="flow-guide">带宽表示人数，亮色交叉带表示反转。点击流带或两侧分组可选中对应学生。</p>
+    <p class="flow-guide">带宽表示人数，亮色交叉带表示反转。点选流带或两侧分组，追踪同一批学生。</p>
   </div>`;
   const pair = copy.querySelector('select');
   const slider = copy.querySelector('input');
@@ -284,6 +308,7 @@ export function mountFlow({ copy, art, dataset, actions, flowSettings }) {
   function update(event) {
     const [metric, comparisonMetric] = pairs[pair.selectedIndex];
     const threshold = slider.valueAsNumber;
+    slider.style.setProperty('--fill', (threshold - 1) * 12.5 + '%');
     settings = { metric, comparisonMetric, threshold };
     reversal = countReversals(dataset.nodes, settings);
     cells = transitionCells(dataset.nodes, metric, comparisonMetric, threshold);

@@ -9,10 +9,11 @@
   font-variant-numeric: tabular-nums;
 }
 .flow-stat strong {
+  font-family: var(--figure-font, Georgia, serif);
   font-size: clamp(2rem, 3.1vw, 3.5rem);
   line-height: 1.08;
-  letter-spacing: -.035em;
-  font-weight: 550;
+  letter-spacing: -.025em;
+  font-weight: 400;
   color: #72e5d1;
 }
 .flow-controls {
@@ -42,13 +43,12 @@
 .flow-actions .story-secondary:disabled { opacity: .5; }
 
 .flow-figure {
+  container-type: inline-size;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 6px;
   width: 100%;
-  height: 100%;
-  min-height: 385px;
-  max-height: 690px;
+  height: clamp(390px, 66svh, 670px);
   font-variant-numeric: tabular-nums;
 }
 .flow-chart {
@@ -64,27 +64,40 @@
 }
 .flow-chart text { font-weight: 600; }
 .flow-heading { fill: #e1edf6; font-size: 1rem; }
-.flow-chart .flow-total { fill: #becfda; font-size: .88rem; font-weight: 400; }
+.flow-direction { fill: var(--mist); font-size: .8rem; }
+.flow-direction path { fill: none; stroke: #789eb5; stroke-opacity: .64; }
+.flow-chart .flow-total { fill: #c6d6e4; font-size: .88rem; font-weight: 450; }
 .flow-chart .flow-count { font-size: .8rem; font-weight: 650; }
-.flow-chart [data-flow] { cursor: pointer; transition: opacity 160ms ease; }
+.flow-chart [data-flow] { cursor: pointer; }
 .flow-chart [aria-disabled="true"] { pointer-events: none; cursor: default; }
 .flow-chart [aria-disabled="true"] :is(.flow-badge, .flow-current, .flow-arrow) { display: none; }
 .flow-chart [role="button"]:focus-visible { outline: 2px solid #72e5d1; outline-offset: 2px; }
 .flow-band {
-  fill-opacity: .18; stroke: #a3cbe7; stroke-opacity: .14;
-  transition: fill-opacity 180ms ease, stroke-opacity 180ms ease;
+  fill-opacity: .19; stroke: #bedff8; stroke-opacity: .2;
+  stroke-linejoin: round; paint-order: stroke fill;
 }
-.flow-band.is-reversal { fill-opacity: .8; stroke-opacity: .52; }
-.flow-linked .flow-band { fill-opacity: .63; stroke: #d4f7ff; stroke-opacity: .65; }
-.flow-active .flow-band { fill-opacity: .94; stroke-opacity: 1; }
-.flow-muted { opacity: .15; }
+/* The dark casing separates the overpass from the crossing ribbon without
+   changing the thickness of either colored area. */
+.flow-band.is-reversal { fill-opacity: .94; stroke: #081524; stroke-width: 5px; stroke-opacity: .9; }
+.flow-linked .flow-band { fill-opacity: .74; stroke: #d4f7ff; stroke-opacity: .55; stroke-width: 2px; }
+.flow-active .flow-band { fill-opacity: .99; stroke-opacity: .92; }
+.flow-muted .flow-band { fill-opacity: .055; stroke-opacity: .055; }
+.flow-muted .is-reversal { fill-opacity: .14; stroke-opacity: 0; }
+.flow-muted .flow-rail { opacity: .55; }
+.flow-muted .flow-badge { opacity: .78; }
+.flow-muted .flow-total { fill: #96aec6; }
+.flow-splits { fill: none; stroke: #081524; stroke-width: 1.5; pointer-events: none; }
+.flow-badge rect { stroke-width: 1.5; }
+.flow-badge[aria-pressed="true"] rect { stroke: var(--sea); stroke-width: 2; }
+.flow-badge[aria-pressed="true"] text { fill: white; }
 .flow-current, .flow-arrow, .flow-caps {
   pointer-events: none; opacity: 0; fill: none; stroke: white; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; transition: opacity 200ms ease;
 }
-.flow-current { stroke-dasharray: 1.4 18.6; }
-.is-reversal ~ .flow-current { opacity: .84; }
-.is-reversal ~ .flow-arrow { opacity: .85; }
+.flow-current { stroke-dasharray: 1 19; }
+.is-reversal ~ .flow-current { opacity: .74; }
+.is-reversal ~ .flow-arrow { opacity: .96; }
+.flow-muted :is(.flow-current, .flow-arrow) { opacity: 0; }
 .flow-linked .flow-current, .flow-linked .flow-arrow { opacity: 1; }
 .flow-arrow { stroke-width: 2.4; filter: drop-shadow(0 1px 2px #102937); }
 .flow-caps { stroke-width: 9; stroke: #d8fff8; }
@@ -92,8 +105,18 @@
 .flow-linked .flow-rail, .flow-linked .flow-badge { filter: drop-shadow(0 0 5px #94e9f078); }
 .flow-linked .flow-total { fill: white; }
 @media (prefers-reduced-motion: no-preference) {
-  .flow-linked .flow-current, .is-reversal ~ .flow-current { animation: flow-travel 2.5s linear infinite; }
+  .flow-band { transition: fill-opacity .18s ease, stroke-opacity .18s ease; }
+  .flow-rail, .flow-badge { transition: opacity .16s ease; }
+  .flow-streams { animation: flow-open .82s cubic-bezier(.24,.65,.22,1); }
+  .flow-linked .flow-current, .is-reversal ~ .flow-current { animation: flow-travel 2.25s linear infinite; }
+  @keyframes flow-open {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
   @keyframes flow-travel { to { stroke-dashoffset: -20; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-current, .flow-arrow, .flow-caps { transition: none; }
 }
 .flow-summary, .flow-guide { text-align: center; text-wrap: pretty; }
 .flow-summary {
@@ -115,6 +138,10 @@
 }
 .flow-summary button:hover { text-decoration: underline; }
 .flow-guide { font-size: .8rem; color: #a3b9cb; }
+/* A longer preview must not move the ribbon out from under the pointer. */
+@container (max-width: 490px) {
+  .flow-summary { min-height: 3.1em; align-content: center; }
+}
 @media (max-width: 850px) {
   .flow-figure { height: clamp(385px, 76vw, 510px); }
   .flow-chart { font-size: .8rem; }

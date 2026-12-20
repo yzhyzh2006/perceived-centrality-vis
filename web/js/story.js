@@ -5,8 +5,9 @@ import { mountTrace } from './storyTrace.js';
 import { mountGaps } from './storyGaps.js';
 import { mountCommunity } from './storyCommunity.js';
 import { cancelFlight, flyStudents, motionOK } from './motion.js';
+import { guidance, tourClock } from './tourTiming.js';
 
-const chapters = [
+export const chapters = [
   { name: 'atlas', mount: mountAtlas, duration: 12 },
   { name: 'bridge', mount: mountBridge, duration: 20 },
   { name: 'flow', mount: mountFlow, duration: 20 },
@@ -26,6 +27,10 @@ export function createStory(dataset, showDashboard) {
   const back = byId('tour-prev');
   const next = byId('tour-next');
   const play = byId('tour-play');
+  const rate = byId('tour-rate');
+  const reading = byId('tour-reading');
+  const time = byId('tour-time');
+  const caption = byId('tour-caption');
   const method = byId('method');
   const fullscreen = byId('full-screen');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -41,6 +46,22 @@ export function createStory(dataset, showDashboard) {
   let flowSettings;
   let dashboard;
   let transitionFrame;
+  let step = 0;
+
+  function showReading() {
+    if (index < 0) return;
+    const name = chapters[index].name;
+    const text = name === 'trace' && traceEntry
+      ? (step < 4 ? '沿着选中组的轨迹，对比每个人的三项偏差。' : '切到全体，按反转组合查看每个人的位置。')
+      : guidance[name][step] || guidance[name][0];
+    const current = tourClock(chapters, index, elapsed);
+    if (time.textContent !== current) time.textContent = current;
+    if (caption.textContent === text) return;
+    caption.textContent = text;
+    caption.getAnimations().forEach(a => a.cancel());
+    if (motionOK()) caption.animate([{ opacity: .25, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 290, easing: 'ease-out' });
+  }
   function takePositions() {
     cancelAnimationFrame(transitionFrame);
     cancelFlight();
@@ -59,19 +80,26 @@ export function createStory(dataset, showDashboard) {
     play.querySelector('span').textContent = active ? '暂停演示' : '自动演示';
     play.querySelector('path').setAttribute('d', active ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l12 8-12 8z');
     cancelAnimationFrame(frame);
+    if (active) {
+      reading.hidden = false;
+      if (elapsed > 3) revealChart(true);
+      showReading();
+    }
     if (active) frame = requestAnimationFrame(tick);
   }
 
   function tick(time) {
-    if (previousTime !== null) elapsed += Math.min(250, time - previousTime) / 1000;
+    if (previousTime !== null) elapsed += Math.min(250, time - previousTime) * Number(rate.value) / 1000;
     previousTime = time;
     for (const cue of cues) {
       if (cue.done || elapsed < cue.seconds) continue;
       cue.done = true;
+      if (cue.step) step = cue.step;
       cue.callback();
     }
     const progress = Math.min(elapsed / chapters[index].duration, 1);
     links[index].style.setProperty('--progress', progress * 100 + '%');
+    showReading();
     if (progress >= 1) {
       if (index === chapters.length - 1) {
         playback(false);
@@ -127,19 +155,24 @@ export function createStory(dataset, showDashboard) {
   }
 
   function mount(position, restart = false, previous = null) {
+    const direction = index < 0 ? 0 : Math.sign(position - index);
     const from = previous || takePositions();
     const origin = unmount?.(chapters[position].name);
     index = position;
     elapsed = 0;
+    step = 0;
     previousTime = null;
     cues = [];
     const chapter = chapters[index];
     const gapEntry = chapter.name === 'gaps' && !restart ? history.state?.gaps : null;
-    edited = Boolean(gapEntry);
+    edited = Boolean(gapEntry || (chapter.name === 'flow' && flowSettings));
     traceEntry = chapter.name === 'trace' ? history.state?.trace : null;
     story.dataset.chapter = chapter.name;
+    story.style.setProperty('--chapter', `"${String(index + 1).padStart(2, '0')}"`);
     byId('tour-link').href = links[index].hash;
     links.forEach((link, i) => {
+      link.dataset.number = String(i + 1).padStart(2, '0');
+      link.classList.toggle('visited', i < index);
       if (i === index) link.setAttribute('aria-current', 'step');
       else link.removeAttribute('aria-current');
       link.style.removeProperty('--progress');
@@ -157,13 +190,20 @@ export function createStory(dataset, showDashboard) {
         if (location.hash === '#gaps') history.replaceState({ gaps }, '');
       },
       next: () => next.click(),
-      cue: (seconds, callback) => cues.push({ seconds, callback, done: false }),
+      cue: (seconds, callback) => cues.push({ seconds, callback, step: cues.length + 1 }),
     };
     unmount = chapter.mount({ copy, art, dataset, actions, origin, traceEntry, flowSettings, gapEntry });
-    actions.cue(3, revealChart);
+    cues.push({ seconds: 3, callback: revealChart });
+    if (playing) showReading();
     if (!reducedMotion.matches) {
-      copy.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
-        { duration: 410, easing: 'ease-out' });
+      // Stagger the question, evidence and controls. Never transform the
+      // target plot itself: the handoff uses its true screen coordinates.
+      [...copy.children].forEach((item, i) => {
+        item.animate([
+          { opacity: 0, transform: `translate(${direction * 14}px, ${direction ? 5 : 12}px)` },
+          { opacity: 1, transform: 'none' },
+        ], { delay: Math.min(i, 5) * 60, duration: 460, fill: 'backwards', easing: 'cubic-bezier(.16,.64,.2,1)' });
+      });
       // The atlas already passes its projected coordinates to the bridge graph.
       const linked = !origin && from?.size && unmount?.anchors;
       art.getAnimations().forEach(a => a.cancel());
@@ -178,6 +218,7 @@ export function createStory(dataset, showDashboard) {
     const previous = story.hidden ? takePositions() : null;
     dashboard?.clearPreview();
     playback(false);
+    reading.hidden = true;
     lab.hidden = true;
     story.hidden = false;
     document.body.dataset.view = 'story';
@@ -214,6 +255,11 @@ export function createStory(dataset, showDashboard) {
   });
   back.onclick = () => links[index - 1]?.click();
   next.onclick = () => links[index + 1]?.click();
+  byId('tour-replay').onclick = () => {
+    flowSettings = null;
+    mount(index, true);
+    playback(true);
+  };
   play.onclick = () => {
     if (elapsed >= chapters[index].duration) {
       history.replaceState(null, '', links[0].hash);
@@ -226,8 +272,12 @@ export function createStory(dataset, showDashboard) {
   };
   function interrupt() {
     if (playing) playback(false);
+    reading.hidden = true;
     edited = true;
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && playing) playback(false);
+  });
   const stage = story.querySelector('.story-stage');
   stage.addEventListener('pointerdown', interrupt, true);
   stage.addEventListener('keydown', interrupt, true);

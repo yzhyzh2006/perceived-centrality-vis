@@ -1,5 +1,6 @@
 import { createNetworkView } from "./network.js";
 import { CATEGORY_LABELS, countReversals, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
+import { ratingGroups } from "./ratingLegend.js";
 import { createStory } from "./story.js";
 import { createLinkPreview } from "./linkPreview.js";
 import { createSelectionTools } from "./selectionTools.js";
@@ -54,9 +55,8 @@ function rankScale(student, metric) {
   return svg;
 }
 
-function renderOverview(view) {
-  const counts = { over: 0, under: 0, equal: 0, missing: 0 };
-  for (const node of view.nodes) counts[gapCategory(node.gaps[view.metric])]++;
+function renderOverview(view, groups) {
+  const counts = Object.fromEntries(Object.entries(groups).map(([key, ids]) => [key, ids.length]));
   const validCount = view.nodes.length - counts.missing;
   byId("scope-name").textContent = [
     view.classId === null ? "全部班级" : `班级 ${view.classId}`,
@@ -208,6 +208,20 @@ function startDashboard(dataset, track) {
     () => comparisonView, new Map(nodes.map(node => [node.id, node])), state);
   const layoutButton = byId('view-layout');
   const lab = byId('explore');
+  let groups;
+  const legend = [...lab.querySelectorAll('.legend [data-rating]')];
+  for (const button of legend) {
+    const key = button.dataset.rating;
+    button.onpointerenter = event => {
+      if (event.pointerType !== 'touch' && !button.disabled) links.preview('legend', groups[key]);
+    };
+    button.onfocus = () => { if (button.matches(':focus-visible')) links.preview('legend', groups[key]); };
+    button.onpointerleave = button.onblur = () => links.preview('legend', []);
+    button.onclick = () => {
+      if (button.getAttribute('aria-pressed') === 'true') clearSelectionAndRender();
+      else setSelection(groups[key], 'tools');
+    };
+  }
   function switchLayout(compact) {
     links.clear();
     const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -394,7 +408,17 @@ function startDashboard(dataset, track) {
       reversal: countReversals(scopedNodes, state),
     };
     if (view.classId !== null) view.crossCommunityGroups = groupCrossCommunityReversals(view);
-    renderOverview(view);
+    groups = ratingGroups(scopedNodes, state.metric);
+    for (const button of legend) {
+      const key = button.dataset.rating;
+      const ids = groups[key];
+      const active = ids.length && ids.length === state.selectedIds.size && ids.every(id => state.selectedIds.has(id));
+      button.setAttribute('aria-pressed', String(!!active));
+      button.disabled = !ids.length;
+      button.querySelector('b').textContent = ids.length;
+      button.title = active ? '清除选择' : `选择主指标下${CATEGORY_LABELS[key]}的 ${ids.length} 人`;
+    }
+    renderOverview(view, groups);
     renderCoverage();
     tools.render(view);
     reversalIds = view.reversal.ids;

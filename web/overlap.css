@@ -25,7 +25,10 @@
   position: relative; display: grid; flex: 1;
   grid-template-columns: 176px repeat(6, minmax(0, 1fr));
   grid-template-rows: auto minmax(0, 1fr);
+  --headroom: 45px;
+  --read: #74ebd6;
 }
+.overlap-grid.overlap-read-single { --read: #8abfff; }
 .overlap-double { --tone: #74ebd6; }
 .overlap-single { --tone: #8abfff; }
 .overlap-heading, .overlap-axis {
@@ -44,34 +47,42 @@
   display: flex; align-items: center; justify-content: space-between; white-space: nowrap;
 }
 .overlap-rows strong { color: #eaf4fe; font-size: 1rem; font-weight: 550; }
-.overlap-rows .overlap-relevant { color: var(--sea); }
-.overlap-rows .overlap-relevant strong { color: var(--sea); }
+.overlap-rows .overlap-relevant, .overlap-rows .overlap-relevant strong { color: var(--read); }
 .overlap-guides {
   position: absolute; grid-column: 2 / -1; grid-row: 2;
-  inset: 40px 0 calc(3 * var(--step)); pointer-events: none;
-  background: linear-gradient(to bottom, #a2cbe014 1px, transparent 1px) 0 0 / 100% 25%;
-  border-bottom: 1px solid #55708287;
+  inset: var(--headroom) 0 calc(3 * var(--step)); pointer-events: none;
+  box-shadow: 0 1px #55708287;
+}
+.overlap-guides span {
+  position: absolute; left: 0; right: 0; height: 1px;
+  background: repeating-linear-gradient(90deg, #a2cbe027 0 3px, transparent 3px 7px);
+}
+.overlap-guides b {
+  position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+  color: #9ab5cc; font-size: .75rem; font-weight: 450;
 }
 .overlap-column {
-  grid-row: 2; position: relative; border: 0; padding: 0; min-width: 0;
+  grid-row: 2; position: relative; border: 0; padding: 0; min-width: 0; overflow: visible;
   background: transparent; color: var(--tone);
   display: grid; grid-template-rows: minmax(0, 1fr) calc(3 * var(--step));
   transition: opacity .18s, background .2s;
 }
-.overlap-column:disabled { opacity: .37; }
-.overlap-column.overlap-dim { opacity: .46; }
+.overlap-column:disabled { opacity: .55; }
+.overlap-column.overlap-dim { opacity: .58; }
 .overlap-column:enabled:is(:hover, :focus-visible, .overlap-linked) {
   opacity: 1;
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--tone), transparent 90%));
   box-shadow: inset 0 -2px currentColor;
 }
-.overlap-space {
-  margin-top: 40px; display: flex; align-items: end; justify-content: center;
-}
+.overlap-space { margin-top: var(--headroom); display: flex; align-items: end; justify-content: center; }
 .overlap-bar {
   display: block; position: relative; width: min(70%, 56px); height: var(--share);
   border-radius: 5px 5px 0 0;
+}
+.overlap-bar::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--tone), transparent 76%), color-mix(in srgb, var(--tone), transparent 91%));
+  box-shadow: inset 0 1px color-mix(in srgb, var(--tone), transparent 35%);
 }
 .overlap-people { position: absolute; inset: 0; }
 .overlap-people i {
@@ -98,6 +109,13 @@
   position: relative; width: 11px; height: 11px; border-radius: 50%;
   background: #2d465a;
 }
+.overlap-arm {
+  position: absolute; top: calc((var(--row) + .5) * var(--step)); right: 50%;
+  width: var(--reach); height: 1px; pointer-events: none; transform-origin: right;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+  opacity: 0;
+}
+.overlap-reading .overlap-arm { opacity: .46; }
 .overlap-dots .overlap-lit {
   background: currentColor;
   box-shadow: 0 0 10px color-mix(in srgb, currentColor, transparent 60%);
@@ -108,17 +126,27 @@
   width: 2.5px; height: calc(var(--length) * var(--step)); background: currentColor;
 }
 .overlap-caption {
-  padding-top: 14px; color: var(--mist); text-align: center; text-wrap: pretty; font-size: .8rem;
+  margin-top: 13px; min-height: 1.6em;
+  color: var(--mist); text-align: center; text-wrap: pretty; font-size: .8rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .overlap-people { animation: overlap-arrive .54s ease-out; }
+  /* Animate the paint only. The dot positions remain measurable throughout
+     the handoff from the three-axis plot. */
+  .overlap-bar::before { transform-origin: bottom; animation: overlap-rise .48s ease-out var(--delay) backwards; }
+  .overlap-people { animation: overlap-arrive .5s ease-out var(--delay) backwards; }
+  .overlap-reading .overlap-arm { animation: overlap-span .24s ease-out; }
   .overlap-people i { transition: opacity .2s, background-color .2s; }
   .overlap-rows > div, .overlap-rows strong { transition: color .18s; }
   .overlap-column:enabled:is(:hover,:focus-visible,.overlap-linked) .overlap-lit {
     animation: overlap-mark .38s ease-out;
   }
   @keyframes overlap-arrive { from { opacity: .15; } }
+  @keyframes overlap-rise { from { transform: scaleY(.05); opacity: .3; } }
+  @keyframes overlap-span { from { transform: scaleX(.15); opacity: 0; } }
   @keyframes overlap-mark { 45% { transform: scale(1.4); } }
+}
+@container (max-width: 606px) {
+  .overlap-caption { min-height: 3.15em; }
 }
 @container (max-width: 525px) {
   .overlap-grid { grid-template-columns: 138px repeat(6, minmax(0, 1fr)); }
