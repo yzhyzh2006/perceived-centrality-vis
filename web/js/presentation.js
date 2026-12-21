@@ -5,10 +5,10 @@ export const METRICS = {
 };
 
 export const CATEGORY_COLORS = {
-  over: "#b44a2b",
-  equal: "#527077",
-  under: "#23699b",
-  missing: "#9ca9ac",
+  over: "#ff9975",
+  equal: "#78efd2",
+  under: "#69c7ff",
+  missing: "#8294ad",
 };
 
 export const CATEGORY_LABELS = {
@@ -28,6 +28,40 @@ export function gapCategory(gap) {
 export function formatGap(gap) {
   if (!Number.isFinite(gap)) return "—";
   return gap > 0 ? `+${gap}` : String(gap);
+}
+
+export function countReversals(nodes, { metric, comparisonMetric, threshold }) {
+  const ids = new Set();
+  let eligibleCount = 0;
+  for (const node of nodes) {
+    const primary = node.gaps[metric];
+    const comparison = node.gaps[comparisonMetric];
+    if (!Number.isFinite(primary) || !Number.isFinite(comparison)) continue;
+    eligibleCount++;
+    if ((primary >= threshold && comparison <= -threshold) ||
+        (primary <= -threshold && comparison >= threshold)) {
+      ids.add(node.id);
+    }
+  }
+  return { eligibleCount, count: ids.size, ids };
+}
+
+// The matrix and flow diagram share the same row/column order and membership.
+export function transitionCells(nodes, metric, comparisonMetric, threshold) {
+  const cells = Array.from({ length: 9 }, (_, index) => ({
+    value: [index % 3, Math.floor(index / 3), 0],
+    studentIds: [],
+  }));
+  const category = gap => gap >= threshold ? 0 : gap <= -threshold ? 2 : 1;
+  for (const node of nodes) {
+    const first = node.gaps[metric];
+    const second = node.gaps[comparisonMetric];
+    if (!Number.isFinite(first) || !Number.isFinite(second)) continue;
+    const cell = cells[category(first) * 3 + category(second)];
+    cell.studentIds.push(node.id);
+    cell.value[2]++;
+  }
+  return cells;
 }
 
 export function groupCrossCommunityReversals({ nodes, metric, comparisonMetric, reversal }, grouping = "presence") {

@@ -4,32 +4,112 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>社交网络中的自我感知中心性</title>
-  <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./comparison.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
-    integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"
-    crossorigin="anonymous"></script>
-  <script type="module" src="./js/main.js"></script>
+  <link rel="stylesheet" href="./style.css?v=explore-2">
+  <link rel="stylesheet" href="./comparison.css?v=explore-1">
+  <link rel="stylesheet" href="./story.css?v=explore-2">
+  <link rel="stylesheet" href="./storyBridge.css">
+  <link rel="stylesheet" href="./storyFlow.css">
+  <link rel="stylesheet" href="./storyTrace.css">
+  <link rel="stylesheet" href="./storyGaps.css">
+  <link rel="stylesheet" href="./overlap.css">
+  <link rel="stylesheet" href="./selectionTools.css?v=explore-1">
+  <link rel="stylesheet" href="./storyCommunity.css">
+  <link rel="stylesheet" href="./linkedMotion.css?v=explore-2">
+  <link rel="stylesheet" href="./networkMap.css?v=explore-2">
+  <script defer src="./vendor/echarts-5.6.0/echarts.min.js"
+    integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss"></script>
+  <script type="module" src="./js/main.js?v=explore-2"></script>
 </head>
-<body>
-  <header class="masthead">
-    <div class="page-width masthead-content">
-      <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" fill="none">
-          <path d="m9 30 9-19 18 5 3 20-30-6 14-8 13-6m-18-5 5 11 16 14" stroke="currentColor" stroke-width="1.5"/>
-          <g fill="currentColor"><circle cx="9" cy="30" r="3"/><circle cx="18" cy="11" r="3"/><circle cx="36" cy="16" r="3"/><circle cx="39" cy="36" r="3"/></g>
-          <circle cx="23" cy="22" r="5" fill="#fff"/>
+<body data-view="story">
+  <header class="atlas-bar">
+    <div class="atlas-inner">
+      <a class="atlas-brand" href="#atlas" aria-label="关系星图首页">
+        <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="1.5"/>
+          <ellipse cx="20" cy="20" rx="20" ry="6" transform="rotate(-29 20 20)" stroke="#c8ecff" stroke-width="1.45"/>
+          <path d="M20 11Q20.8 19.3 29 20Q20.8 20.7 20 29Q19.2 20.7 11 20Q19.2 19.3 20 11Z" fill="currentColor"/>
+          <circle cx="28" cy="8.5" r="2.6" fill="#ffd298"/>
         </svg>
-        <div><h1>社交网络中的自我感知中心性</h1>
-          <p>对照学生的自评与实际中心性，追踪同一人在关系网中的位置。</p>
-        </div>
+        <h1>关系星图</h1>
+      </a>
+      <nav class="atlas-modes" aria-label="分析方式">
+        <a id="tour-link" href="#atlas">交互导览</a>
+        <a id="lab-link" href="#explore">自由探索</a>
+      </nav>
+      <div class="atlas-tools">
+        <button id="method-open" aria-label="数据与方法" title="数据与方法">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
+          <span>数据与方法</span>
+        </button>
+        <button id="full-screen" aria-label="进入全屏" title="进入全屏">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+        </button>
       </div>
-      <p id="dataset-summary" class="dataset-summary" aria-label="全量数据"></p>
     </div>
   </header>
-  <main class="page-width dashboard">
-    <p id="app-status" class="status" role="status">正在载入中心性数据…</p>
-    <noscript><p class="status">请开启 JavaScript 后重新载入页面。</p></noscript>
+  <p id="app-status" class="status" role="status">正在载入中心性数据…</p>
+  <noscript><p class="status">请开启 JavaScript 后重新载入页面。</p></noscript>
+  <main id="story" class="story" hidden>
+    <section class="story-stage" aria-label="交互导览">
+      <div class="story-copy" id="story-copy"></div>
+      <div class="story-art" id="story-art"></div>
+    </section>
+    <footer class="story-footer">
+      <div id="tour-reading" hidden>
+        <time id="tour-time"></time>
+        <span aria-live="polite" id="tour-caption"></span>
+      </div>
+      <div class="tour-controls">
+        <button id="tour-play" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l12 8-12 8z" fill="currentColor" stroke="none"/></svg>
+          <span>自动演示</span>
+        </button>
+        <select aria-label="演示速度" title="演示速度" id="tour-rate">
+          <option value=".75">0.75×</option><option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
+      </div>
+      <nav id="chapters" aria-label="导览章节">
+        <a href="#atlas">网络全景</a><a href="#bridge">桥梁实验</a>
+        <a href="#flow">指标反转</a><a href="#trace">三项对照</a>
+        <a href="#gaps">偏差拆解</a><a href="#community">跨社区联系</a>
+      </nav>
+      <div class="chapter-arrows">
+        <button id="tour-replay" aria-label="重播本幕" title="重播本幕">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1.5 7M4 4v6h6"/></svg>
+        </button>
+        <button id="tour-prev" aria-label="上一幕" title="上一幕（←）">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        </button>
+        <button id="tour-next" aria-label="下一幕" title="下一幕（→）">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </div>
+    </footer>
+  </main>
+  <dialog id="method" aria-labelledby="method-title">
+    <header><h2 id="method-title">数据与方法</h2>
+      <form method="dialog"><button aria-label="关闭说明" autofocus>×</button></form>
+    </header>
+    <p id="dataset-summary"></p>
+    <h3>怎样衡量中心性？</h3>
+    <p>入度看有多少同学提名了你，介数看你位于多少人的最短路径上，特征向量中心性还看你与哪些高分节点相连。三项都按班内排名换算成 1–10 档，档位越高越靠前。</p>
+    <h3>什么叫反转？</h3>
+    <p>自评档位减去实际档位，正数表示高估，负数表示低估。换指标后偏差正负相反，且两边的绝对值都达到指定阈值，才计为反转。缺少自评的学生仍保留在关系网中。</p>
+    <h3>如何阅读图谱？</h3>
+    <p>点代表匿名学生，连线表示班内提名。全景中的空间位置只为排布，展开后按班级聚合。班内社区用 Louvain 方法在无向图上划分，移除实验则沿原始提名方向计算可达性。模拟结果只描述现有网络结构。</p>
+    <h3>三项对照怎么读？</h3>
+    <p>偏差轨迹中，每条线连接同一人的三项偏差，横向顺序不表示时间。零线以上为高估，以下为低估。反转重合图按三项均有评分的学生统计，每列只包含恰好符合该列组合的人。一个人可能在两项对照里反转，统计总人数时只算一次。</p>
+    <h3>平均偏差为什么会抵消？</h3>
+    <p>平均偏差保留正负号，平均绝对偏差先取绝对值再平均。例如两人分别高估和低估 4 档，平均偏差是 0，平均绝对偏差仍是 4 档。偏差拆解只统计有自评和相应实际档位的人。切换指标或横轴会保留选中的人，换班会重新取样。</p>
+    <p>「实际 2–9 档」只选当前指标实际位置不在两端的学生，用来检查结论是否依赖第 1、10 档。选人后不重新排名。不同指标的两端可能是不同的人，比较时要留意所选样本。</p>
+    <p>社区对照在同一班内进行，默认选有效人数最多的两个社区。三项均用自评与三项实际档位齐全的同一批人。少于 5 人时提示小样本。社区划分与中心性来自同一张网络，组间差异不能说明因果。</p>
+    <h3>数据来源</h3>
+    <p>Kovářík 等，<cite>Perception of own centrality in social networks</cite>。使用 Zenodo v3 匿名数据，许可为 CC BY 4.0。</p>
+    <p class="method-links"><a href="https://zenodo.org/records/17818469" target="_blank" rel="noopener">原始数据 ↗</a>
+      <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12663979/" target="_blank" rel="noopener">研究论文 ↗</a></p>
+  </dialog>
+  <main id="explore" class="page-width dashboard" hidden>
 
     <section class="overview" aria-labelledby="scope-name">
       <header class="scope-header">
@@ -37,10 +117,14 @@
           <h2 id="scope-name">当前范围</h2>
           <p id="scope-valid"></p>
         </div>
-        <button id="show-reversal" type="button" disabled>
-          <span>查看反转案例</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-        </button>
+        <div class="scope-actions">
+          <button id="show-reversal" type="button" disabled>
+            <span>查看反转案例</span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+          </button>
+          <button id="toggle-insights" type="button" aria-controls="insights" aria-expanded="false">展开关键发现</button>
+          <button id="filter-toggle" type="button" aria-controls="filter-body" aria-expanded="false">展开筛选</button>
+        </div>
       </header>
       <dl class="kpi-grid" aria-label="当前范围统计">
         <div class="kpi-card"><dt>学生数</dt><dd id="scope-students">—</dd></div>
@@ -55,7 +139,7 @@
           <dd class="kpi-note" id="reversal-base"></dd>
         </div>
       </dl>
-      <section class="insights" aria-labelledby="insights-title">
+      <section id="insights" class="insights" aria-labelledby="insights-title" hidden>
         <h2 id="insights-title">关键发现</h2>
         <div class="insight-grid">
           <article class="insight-card">
@@ -65,6 +149,16 @@
           <article class="insight-card">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="15" r="2.5"/><circle cx="19" cy="8" r="2.5"/><path d="M7.5 14c2-5 4.5-6 9-6M4 21h16"/></svg>
             <div><h3>有跨社区邻居的学生</h3><p id="insight-cross">—</p></div>
+          </article>
+          <article class="insight-card">
+            <div>
+              <h3 id="insight-coverage">缺少自评</h3>
+              <div class="coverage-path" role="group" aria-label="选中缺少自评的学生或他们提名的有自评者">
+                <button type="button" id="coverage-missing"></button>
+                <span id="coverage-direction"></span>
+                <button type="button" id="coverage-recipients"></button>
+              </div>
+            </div>
           </article>
         </div>
       </section>
@@ -76,7 +170,7 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6m5 0h7M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="11.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="8.5" cy="18" r="2.5"/></svg>
           分析设置
         </h2>
-        <button id="filter-toggle" type="button" aria-controls="filter-body" aria-expanded="false">展开筛选</button>
+        <button id="view-layout" type="button" aria-pressed="false" title="同时查看散点图、关系网与对比面板">三图同屏</button>
       </div>
       <div id="filter-body">
         <fieldset id="dashboard-controls" class="filters" disabled>
@@ -102,10 +196,10 @@
     <div class="analysis">
       <section class="selection-bar" aria-label="查找学生与偏差图例">
         <ul class="legend" aria-label="主指标偏差类别">
-          <li><span class="legend-dot legend-over"></span>高估</li>
-          <li><span class="legend-dot legend-equal"></span>一致</li>
-          <li><span class="legend-dot legend-under"></span>低估</li>
-          <li><span class="legend-dot legend-missing"></span>缺少评分</li>
+          <li><button type="button" data-rating="under"><span class="legend-dot legend-under"></span>低估 <b></b></button></li>
+          <li><button type="button" data-rating="equal"><span class="legend-dot legend-equal"></span>一致 <b></b></button></li>
+          <li><button type="button" data-rating="over"><span class="legend-dot legend-over"></span>高估 <b></b></button></li>
+          <li><button type="button" data-rating="missing"><span class="legend-dot legend-missing"></span>缺少评分 <b></b></button></li>
         </ul>
         <form id="student-search" class="student-search">
           <label class="visually-hidden" for="student-id">定位学生</label>
@@ -119,27 +213,52 @@
         </form>
       </section>
 
+      <div id="selection-tools"></div>
       <div class="chart-grid">
+        <div class="link-console" role="group" aria-label="双图联动">
+          <svg class="link-symbol" viewBox="0 0 42 22" aria-hidden="true">
+            <path d="M6 16C21 16 21 6 36 6M6 6C21 6 21 16 36 16"/>
+            <circle cx="6" cy="16" r="3"/><circle cx="36" cy="6" r="3"/>
+          </svg>
+          <strong id="link-label">双图联动</strong>
+          <span id="link-summary">悬停预览，点选锁定同一名学生</span>
+          <div class="link-controls">
+            <span id="link-position" hidden></span>
+            <button id="link-play" type="button">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l11 7-11 7z"/></svg>
+              <span>逐人播放</span>
+            </button>
+            <button id="link-next" type="button" title="下一名学生" aria-label="下一名学生">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7zM19 5v14"/></svg>
+            </button>
+            <button id="link-stop" type="button" title="结束播放，返回原选择" aria-label="结束播放" hidden>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+        </div>
         <section class="panel chart-panel" aria-labelledby="scatter-title">
           <header class="chart-heading">
             <div class="plot-heading">
-              <h2 id="scatter-title">自评与实际中心性</h2>
+              <h2 id="scatter-title"><i aria-hidden="true">01</i>自评与实际中心性</h2>
               <button id="scatter-brush" class="brush-toggle" type="button" aria-controls="scatter-view" aria-pressed="false" disabled>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="3 3"/><path d="M12 9v6M9 12h6"/></svg>
                 <span>框选</span>
               </button>
             </div>
-            <p>1–5 档与 6–10 档分区。斜虚线表示自评与实际相等。</p>
+            <p>斜虚线上方为低估，下方为高估</p>
           </header>
           <div class="chart">
             <div id="scatter-view" class="plot-surface" role="group" aria-labelledby="scatter-title"></div>
           </div>
-          <p class="chart-footnote">点选一人，沿箭头从主指标（实心）读到对照指标（空心）。</p>
+          <p class="chart-footnote">
+            <span id="scatter-note" aria-live="polite">点选一人，比较主指标（实心）与对照指标（空心）</span>
+            <span class="link-readout" id="rank-readout"></span>
+          </p>
         </section>
         <section class="panel chart-panel" aria-labelledby="network-title">
           <header class="chart-heading">
             <div class="plot-heading">
-              <h2 id="network-title">班级关系网</h2>
+              <h2 id="network-title"><i aria-hidden="true">02</i>班级关系网</h2>
               <button id="network-brush" class="brush-toggle" type="button" aria-controls="network-view" aria-pressed="false" disabled>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="3 3"/><path d="M12 9v6M9 12h6"/></svg>
                 <span>框选</span>
@@ -148,7 +267,7 @@
             <p id="network-encoding">节点越大，主指标档位越高。箭头表示关系方向。</p>
             <div class="network-class-picker" hidden>
               <label for="network-class-view">仅切换关系图班级</label>
-              <select id="network-class-view" aria-controls="network-view"></select>
+              <select id="network-class-view" aria-controls="network-view" title="只切换右图显示的班级，保留全局选择"></select>
             </div>
           </header>
           <div class="chart">
@@ -156,6 +275,7 @@
           </div>
           <p class="chart-footnote network-footnote">
             <span id="network-gesture">滚轮缩放，拖动平移</span>
+            <span class="link-readout" id="network-readout"></span>
             <span class="network-edge-key"><span class="edge-swatch edge-local">同社区</span><span class="edge-swatch edge-cross">跨社区</span></span>
             <button type="button" id="network-remove" disabled title="请先选中一名学生">模拟移除</button>
           </p>

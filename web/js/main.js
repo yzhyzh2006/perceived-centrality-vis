@@ -1,7 +1,12 @@
 import { createNetworkView } from "./network.js";
-import { CATEGORY_LABELS, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
+import { CATEGORY_LABELS, countReversals, formatGap, gapCategory, groupCrossCommunityReversals, METRICS } from "./presentation.js";
+import { ratingGroups } from "./ratingLegend.js";
+import { createStory } from "./story.js";
+import { createLinkPreview } from "./linkPreview.js";
+import { createSelectionTools } from "./selectionTools.js";
 import { createScatterView } from "./scatter.js";
 import { showGroupDetails } from "./groupDetails.js";
+import { summarizeCoverage } from "./coverage.js";
 
 const byId = (id) => document.getElementById(id);
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -15,23 +20,6 @@ async function loadData() {
     throw new Error("数据缺少班级、学生或关系字段");
   }
   return dataset;
-}
-
-function countReversals(nodes, { metric, comparisonMetric, threshold }) {
-  const ids = new Set();
-  let eligibleCount = 0;
-  for (const node of nodes) {
-    const primary = node.gaps[metric];
-    const comparison = node.gaps[comparisonMetric];
-    if (!Number.isFinite(primary) || !Number.isFinite(comparison)) continue;
-
-    eligibleCount += 1;
-    if ((primary >= threshold && comparison <= -threshold) ||
-        (primary <= -threshold && comparison >= threshold)) {
-      ids.add(node.id);
-    }
-  }
-  return { eligibleCount, count: ids.size, ids };
 }
 
 function rankingText(value) {
@@ -67,9 +55,8 @@ function rankScale(student, metric) {
   return svg;
 }
 
-function renderOverview(view) {
-  const counts = { over: 0, under: 0, equal: 0, missing: 0 };
-  for (const node of view.nodes) counts[gapCategory(node.gaps[view.metric])]++;
+function renderOverview(view, groups) {
+  const counts = Object.fromEntries(Object.entries(groups).map(([key, ids]) => [key, ids.length]));
   const validCount = view.nodes.length - counts.missing;
   byId("scope-name").textContent = [
     view.classId === null ? "全部班级" : `班级 ${view.classId}`,
@@ -81,9 +68,9 @@ function renderOverview(view) {
   byId("scope-communities").textContent = new Set(view.nodes.map(({ communityId }) => communityId)).size;
   const { count, eligibleCount } = view.reversal;
   byId("reversal-count").textContent = count;
-  byId("reversal-threshold-note").textContent = `两项偏差均至少 ${view.threshold} 档`;
+  byId("reversal-threshold-note").textContent = `阈值 ≥ ${view.threshold} 档`;
   byId("reversal-rate").textContent = eligibleCount ? percentFormat.format(count / eligibleCount) : "—";
-  byId("reversal-base").textContent = `${count}/${eligibleCount} 人 · 两项均有效`;
+  byId("reversal-base").textContent = `${count}/${eligibleCount} 人`;
 
   const formatShare = (n, total) => `${percentFormat.format(n / total)}（${n}/${total}）`;
   byId("insight-gaps").textContent = validCount
@@ -171,7 +158,7 @@ function showStudentDetails(container, view) {
   container.replaceChildren(identity, comparison);
 }
 
-function startDashboard(dataset) {
+function startDashboard(dataset, track) {
   const { nodes, edges, classes } = dataset;
   const classIds = new Set(classes.map(({ classId }) => classId));
   const communitiesByClass = new Map(classes.map(({ classId }) => [classId, new Set()]));
@@ -199,15 +186,87 @@ function startDashboard(dataset) {
   const clearButton = byId("clear-selection");
   const comparisonContainer = byId("comparison-view");
   const comparisonStatus = byId("comparison-status");
-  byId("dataset-summary").textContent = `全量数据　${classes.length} 个班级 · ${nodes.length} 名学生`;
-  const scatter = createScatterView(byId("scatter-view"), (ids) => setSelection(ids, "scatter"));
-  const network = createNetworkView(byId("network-view"), (ids) => setSelection(ids, "network"));
+  const tools = createSelectionTools(byId("selection-tools"), {
+    apply: (ids, source = "tools") => setSelection(ids, source),
+    track: () => track({
+      classId: state.classId, communityId: state.communityId, ids: [...state.selectedIds],
+      metric: state.metric, comparisonMetric: state.comparisonMetric, threshold: state.threshold,
+    }),
+  });
+  function selectFromPlot(source, ids, toggle) {
+    const next = tools.combine(ids, toggle);
+    setSelection(next, !next.length && tools.isCombining() ? "tools" : source);
+  }
+  const previewPlot = source => (ids, brushing) => {
+    // Show what releasing the brush would select, including set operations.
+    links.preview(source, brushing ? tools.combine(ids) : ids, !!brushing);
+  };
+  const scatter = createScatterView(byId("scatter-view"), ids => selectFromPlot("scatter", ids), previewPlot("scatter"));
+  const network = createNetworkView(byId("network-view"), (ids, toggle) => selectFromPlot("network", ids, toggle), previewPlot("network"));
   let comparisonView;
+  const links = createLinkPreview(document.querySelector('.chart-grid'), scatter, network,
+    () => comparisonView, new Map(nodes.map(node => [node.id, node])), state);
+  const layoutButton = byId('view-layout');
+  const lab = byId('explore');
+  let groups;
+  const legend = [...lab.querySelectorAll('.legend [data-rating]')];
+  for (const button of legend) {
+    const key = button.dataset.rating;
+    button.onpointerenter = event => {
+      if (event.pointerType !== 'touch' && !button.disabled) links.preview('legend', groups[key]);
+    };
+    button.onfocus = () => { if (button.matches(':focus-visible')) links.preview('legend', groups[key]); };
+    button.onpointerleave = button.onblur = () => links.preview('legend', []);
+    button.onclick = () => {
+      if (button.getAttribute('aria-pressed') === 'true') clearSelectionAndRender();
+      else setSelection(groups[key], 'tools');
+    };
+  }
+  function switchLayout(compact) {
+    const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Move the two plots together with their connecting overlay. Animate only
+    // translation so ECharts can redraw labels at their final, unscaled size.
+    const panels = [...lab.querySelectorAll('.chart-grid, .comparison-panel')];
+    const before = panels.map(panel => panel.getBoundingClientRect());
+    for (const panel of panels) panel.getAnimations().forEach(animation => animation.cancel());
+    lab.classList.toggle('linked-layout', compact);
+    layoutButton.setAttribute('aria-pressed', String(compact));
+    layoutButton.textContent = compact ? '常规布局' : '三图同屏';
+    layoutButton.title = compact ? '还原概览与详情布局' : '同时查看散点图、关系网与对比面板';
+    window.scrollTo(0, 0);
+    links.refresh();
+    if (!animate) return;
+    for (const [i, panel] of panels.entries()) {
+      const after = panel.getBoundingClientRect();
+      const dx = before[i].left - after.left;
+      const dy = Math.max(-180, Math.min(180, before[i].top - after.top));
+      panel.animate([
+        { opacity: .43, transform: `translate(${dx}px, ${dy}px)` },
+        { opacity: 1, transform: 'none' },
+      ], { duration: 380, easing: 'cubic-bezier(.2,.7,.22,1)' });
+    }
+  }
+  layoutButton.onclick = () => switchLayout(!lab.classList.contains('linked-layout'));
+  let pendingComparison;
   let scopedNodes;
   let scopedEdges;
+  let coverage;
   let visibleIds;
   let reversalIds;
   const exampleButton = byId("show-reversal");
+  const insights = byId("insights");
+  const toggleInsights = byId("toggle-insights");
+  const missingButton = byId("coverage-missing");
+  const recipientButton = byId("coverage-recipients");
+  const scatterNote = byId("scatter-note");
+  const defaultNote = scatterNote.textContent;
+  missingButton.onclick = () => setSelection(coverage.missingIds, "tools");
+  recipientButton.onclick = () => setSelection(coverage.recipientIds, "tools");
+  toggleInsights.onclick = () => {
+    insights.hidden = !insights.hidden;
+    toggleInsights.setAttribute("aria-expanded", String(!insights.hidden));
+    toggleInsights.textContent = insights.hidden ? "展开关键发现" : "收起关键发现";
+  };
 
   for (const { classId } of classes) {
     classFilter.add(new Option(`班级 ${classId}`, classId));
@@ -229,6 +288,28 @@ function startDashboard(dataset) {
     render();
   }
 
+  function renderCoverage() {
+    const { missingIds, recipientIds, involved, toRated } = coverage;
+    byId("insight-coverage").textContent = scopedEdges.length
+      ? `缺自评者涉及 ${involved}/${scopedEdges.length} 条提名`
+      : "当前范围内没有提名";
+    byId("coverage-direction").textContent = !missingIds.length ? "本范围内所有学生均有自评"
+      : toRated ? `提名 ${toRated} 次 →` : "未向有自评者发出提名";
+    for (const [button, ids, label, description] of [
+      [missingButton, missingIds, "缺自评", "缺少自评的学生"],
+      [recipientButton, recipientIds, "有自评", "受缺自评者提名的有自评学生"],
+    ]) {
+      button.hidden = !ids.length;
+      button.disabled = ids.length === state.selectedIds.size && ids.every(id => state.selectedIds.has(id));
+      button.textContent = `${label} ${ids.length} 人`;
+      button.title = `${button.disabled ? "已选中" : "选中"} ${ids.length} 名${description}`;
+      button.setAttribute("aria-label", button.title);
+    }
+    const absent = missingIds.filter(id => state.selectedIds.has(id)).length;
+    const note = absent ? `已选学生中有 ${absent} 人缺少自评，仅在关系网中显示为灰点。` : defaultNote;
+    if (scatterNote.textContent !== note) scatterNote.textContent = note;
+  }
+
   function updateScope() {
     classFilter.value = state.classId ?? "";
     communityFilter.replaceChildren(new Option("全部社区", ""));
@@ -243,6 +324,7 @@ function startDashboard(dataset) {
       (state.communityId === null || node.communityId === state.communityId));
     visibleIds = new Set(scopedNodes.map(({ id }) => id));
     scopedEdges = edges.filter(({ source, target }) => visibleIds.has(source) && visibleIds.has(target));
+    coverage = summarizeCoverage(scopedNodes, scopedEdges);
 
     state.selectedIds = new Set([...state.selectedIds].filter((id) => visibleIds.has(id)));
     if (state.selectedIds.size === 0 || state.selectionSource === "comparison") clearSelection();
@@ -274,7 +356,7 @@ function startDashboard(dataset) {
 
   function setSelection(ids, source) {
     state.selectedIds = new Set(ids.filter((id) => visibleIds.has(id)));
-    state.selectionSource = state.selectedIds.size > 0 || source === "comparison" ? source : null;
+    state.selectionSource = state.selectedIds.size > 0 || source === "comparison" || source === "tools" ? source : null;
     render();
   }
 
@@ -292,7 +374,28 @@ function startDashboard(dataset) {
     comparisonContainer.replaceChildren(comparisonStatus);
   }
 
+  // Save the current analysis on its own history entry, not in the URL.
+  // Navigating back to an earlier cohort must not reuse a newer selection.
+  function rememberAnalysis() {
+    if (location.hash !== "#explore" || !comparisonView) return;
+    const analysis = {
+      classId: state.classId, communityId: state.communityId, metric: state.metric,
+      comparisonMetric: state.comparisonMetric, threshold: state.threshold,
+      ids: [...state.selectedIds], source: state.selectionSource,
+      preview: network.manualClass(),
+      ...comparisonView.getMode(),
+    };
+    try {
+      history.replaceState({ analysis }, "");
+    } catch (error) {
+      // A browser may throttle history writes during rapid slider input.
+      if (error.name !== "SecurityError") throw error;
+    }
+  }
+  byId("network-class-view").addEventListener("change", rememberAnalysis);
+
   function render() {
+    links.clear();
     const view = {
       ...state,
       selectedIds: new Set(state.selectedIds),
@@ -303,7 +406,19 @@ function startDashboard(dataset) {
       reversal: countReversals(scopedNodes, state),
     };
     if (view.classId !== null) view.crossCommunityGroups = groupCrossCommunityReversals(view);
-    renderOverview(view);
+    groups = ratingGroups(scopedNodes, state.metric);
+    for (const button of legend) {
+      const key = button.dataset.rating;
+      const ids = groups[key];
+      const active = ids.length && ids.length === state.selectedIds.size && ids.every(id => state.selectedIds.has(id));
+      button.setAttribute('aria-pressed', String(!!active));
+      button.disabled = !ids.length;
+      button.querySelector('b').textContent = ids.length;
+      button.title = active ? '清除选择' : `选择主指标下${CATEGORY_LABELS[key]}的 ${ids.length} 人`;
+    }
+    renderOverview(view, groups);
+    renderCoverage();
+    tools.render(view);
     reversalIds = view.reversal.ids;
     const selectedExample = state.selectedIds.size === 1 && reversalIds.has(state.selectedIds.values().next().value);
     exampleButton.disabled = reversalIds.size === 0 || (selectedExample && reversalIds.size === 1);
@@ -312,6 +427,7 @@ function startDashboard(dataset) {
     else if (selectedExample) exampleLabel = reversalIds.size > 1 ? "下一个反转案例" : "已定位反转案例";
     exampleButton.querySelector("span").textContent = exampleLabel;
     byId("threshold-value").value = `≥ ${state.threshold} 档`;
+    threshold.style.setProperty("--level", (state.threshold - 1) / 8 * 100 + "%");
     threshold.setAttribute("aria-valuetext", `两项绝对偏差均至少 ${state.threshold} 档`);
     clearButton.disabled = state.selectionSource === null;
     studentInput.setCustomValidity("");
@@ -322,10 +438,12 @@ function startDashboard(dataset) {
     if (comparisonView) {
       try {
         comparisonView.render(view);
+        rememberAnalysis();
       } catch (error) {
         showComparisonError(error);
       }
     }
+    links.render(view);
   }
 
   async function loadComparison() {
@@ -338,8 +456,13 @@ function startDashboard(dataset) {
         onClassSelect: selectClass,
         onCommunitySelect: selectCommunity,
         onStudentsSelect: (ids) => setSelection(ids, "comparison"),
+        onKeepSelection: (ids) => setSelection(ids, "tools"),
+        onPreview: (ids) => links.preview("comparison", ids),
+        onRevisit: links.revisit,
         onClearSelection: clearSelectionAndRender,
+        onModeChange: rememberAnalysis,
       });
+      if (pendingComparison) comparisonView.setMode(...pendingComparison);
       render();
     } catch (error) {
       showComparisonError(error);
@@ -374,20 +497,49 @@ function startDashboard(dataset) {
   });
 
   updateScope();
-  render();
   byId("dashboard-controls").disabled = false;
   studentInput.disabled = false;
   byId("locate-student").disabled = false;
 
   const resizeObserver = new ResizeObserver((entries) => {
     for (const { target } of entries) {
+      if (!target.clientWidth || !target.clientHeight) continue;
       if (target.id === "scatter-view") scatter.resize();
       else network.resize();
     }
+    links.refresh();
   });
   resizeObserver.observe(byId("scatter-view"));
   resizeObserver.observe(byId("network-view"));
   void loadComparison();
+  function openDashboard(preset) {
+    if (preset) {
+      tools.reset();
+      const { classId, metric, mode, ids, cellKey, crossGrouping, source = "comparison" } = preset;
+      Object.assign(state, {
+        classId, communityId: preset.communityId ?? null, metric,
+        comparisonMetric: preset.comparisonMetric, threshold: preset.threshold,
+      });
+      primaryMetric.value = metric;
+      comparisonMetric.value = state.comparisonMetric;
+      threshold.value = state.threshold;
+      clearSelection();
+      updateScope();
+      state.selectedIds = new Set(ids.filter(id => visibleIds.has(id)));
+      state.selectionSource = source;
+      if (preset.preview) network.preferClass(preset.preview);
+      pendingComparison = [mode, crossGrouping, cellKey];
+      comparisonView?.setMode(...pendingComparison);
+    }
+    render();
+  }
+  openDashboard.anchors = () => {
+    const ids = state.selectedIds.size ? state.selectedIds : null;
+    // Prefer the scatter when an observation has a position in both charts.
+    return new Map([...network.anchors(ids), ...scatter.anchors(ids)]);
+  };
+  openDashboard.clearPreview = links.clear;
+  return openDashboard;
 }
 
 async function initialize() {
@@ -398,17 +550,25 @@ async function initialize() {
     filterToggle.setAttribute("aria-expanded", String(expanded));
     filterToggle.textContent = expanded ? "收起筛选" : "展开筛选";
   });
-  if (!window.echarts) {
-    status.textContent = "图表库载入失败，请确认网络可访问 jsDelivr，然后重新载入页面。";
-    status.classList.add("status-error");
-    return;
-  }
-
   try {
-    startDashboard(await loadData());
+    const dataset = await loadData();
     status.hidden = true;
+    byId("dataset-summary").textContent = `${dataset.classes.length} 个班级 · ${dataset.nodes.length} 名学生 · ${dataset.edges.length.toLocaleString("zh-CN")} 条有向提名`;
+    let showDashboard;
+    createStory(dataset, (preset, track) => {
+      if (!window.echarts) {
+        status.textContent = "图表库载入失败，请检查 web/vendor 目录后刷新。";
+        status.hidden = false;
+        status.classList.add("status-error");
+        return;
+      }
+      showDashboard ??= startDashboard(dataset, track);
+      showDashboard(preset);
+      return showDashboard;
+    });
   } catch (error) {
     console.error(error);
+    status.hidden = false;
     status.textContent = "页面初始化失败，请从 web 目录启动本地 HTTP 服务后重新载入。";
     status.classList.add("status-error");
   }

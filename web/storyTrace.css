@@ -1,0 +1,119 @@
+.trace-nav, .trace-compute, .trace-tools, .trace-quick, .trace-nav > div {
+  display: flex; align-items: center; gap: 8px;
+}
+.trace-nav, .trace-compute { justify-content: space-between; flex-wrap: wrap; }
+.trace-nav { margin-bottom: clamp(10px, 2vh, 24px); }
+.trace-nav > div {
+  padding: 3px; border-radius: 10px; background: #061423; border: 1px solid var(--rule); gap: 1px;
+}
+.trace-nav button, .trace-quick button, .story[data-chapter="trace"] select {
+  background: transparent; border-radius: 7px; border: 1px solid transparent;
+  padding: 7px 13px; color: #acc4d9; font-size: .86rem; font-weight: 550;
+}
+.trace-nav button:hover { color: white; }
+.trace-nav [aria-pressed="true"] { color: #8cf2de; background: #143844; border-color: #22515b; }
+.story[data-chapter="trace"] select {
+  min-width: 0; color-scheme: dark; color: #deedf9; background: #0e2235; border-color: #32495e;
+}
+.story[data-chapter="trace"] select:hover { border-color: var(--sea); }
+.trace-compute { color: #a7bbcf; font-size: .8rem; }
+.trace-breakdown { margin-top: clamp(14px, 2.6vh, 32px); }
+.trace-bins { display: grid; gap: 2px; margin-block: 8px 5px; }
+.trace-bins button {
+  display: grid; grid-template-columns: auto 1fr 3.6em 3.8em; gap: 11px;
+  align-items: center; padding: 7px 9px; text-align: right; color: #f0f6ff; font-size: .9rem;
+  background: transparent; border: 1px solid transparent; border-radius: 7px;
+}
+.trace-bins button:disabled { opacity: .55; }
+.trace-bins button:enabled:hover, .trace-bins button.trace-current, .trace-bins [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--line), transparent 92%);
+  border-color: color-mix(in srgb, var(--line), transparent 55%);
+}
+.trace-bins button > span:first-child { color: var(--line); font-weight: 600; }
+.trace-bins button > span:last-child { color: #adc3d9; font-size: .83rem; }
+.trace-bins i { height: 7px; display: block; background: #203449; border-radius: 10px; }
+.trace-bins b { height: 100%; display: block; background: var(--line); border-radius: inherit; }
+.trace-bins button.trace-current b { box-shadow: 0 0 11px color-mix(in srgb, var(--line), transparent 55%); }
+.trace-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.trace-reset { flex: none; border: 0; background: none; color: var(--sea); padding: 1px 4px; font-size: .8rem; }
+.trace-reset:hover { text-decoration: underline; }
+.trace-missing { color: #a0b9ce; font-size: .8rem; }
+.trace-figure { display: grid; width: 100%; min-width: 0; gap: 10px; }
+.trace-svg { width: 100%; display: block; height: clamp(265px, 44svh, 470px); overflow: visible; }
+.trace-grid { fill: #99b2c7; font-size: .79rem; }
+.trace-grid line { stroke: #51687d; stroke-width: .7px; stroke-dasharray: 2 6; }
+.trace-grid .trace-heading { fill: var(--ice); font-size: .94rem; font-weight: 600; }
+.trace-grid .trace-axis { stroke-dasharray: none; stroke: #819ab2; }
+.trace-grid .trace-tick { stroke: #9bb6ce; stroke-width: 1px; stroke-dasharray: none; }
+.trace-grid .trace-zero { fill: #95dbd2; }
+.trace-zero line { stroke: #99decc; stroke-width: 1.2px; stroke-dasharray: 6 5; }
+.trace-paths path { stroke-width: 1.8px; fill: none; cursor: pointer; }
+.trace-underlay, .trace-lit { fill: none; stroke-linecap: round; }
+.trace-underlay { stroke: #071628; stroke-width: 6px; opacity: .85; }
+.trace-lit { stroke-width: 3px; filter: drop-shadow(0 0 4px #69d6ff4d); }
+.trace-end { cursor: pointer; pointer-events: all; }
+.trace-end:hover rect { fill: #173852; stroke-width: 1.5; }
+.trace-end tspan { font-weight: 750; }
+.trace-spark {
+  stroke: #fff; stroke-width: 4px; stroke-linecap: round; fill: none;
+  filter: drop-shadow(0 0 6px #fff); opacity: 0;
+}
+.trace-focus text { font-weight: 600; font-size: .81rem; }
+.trace-tools { justify-content: center; gap: 16px; flex-wrap: wrap; }
+.trace-quick:empty { display: none; }
+.trace-quick button {
+  border: 1px solid #314a61; color: #d7e7f3; padding: 7px 11px;
+  display: flex; align-items: center; gap: 7px; white-space: nowrap;
+}
+.trace-quick button::before {
+  content: ""; width: 14px; height: 3px; border-radius: 2px; background: var(--line);
+}
+.trace-quick button:hover, .trace-quick button[aria-pressed="true"] {
+  border-color: var(--line); color: var(--line);
+}
+.trace-note { color: #b3c9dc; text-align: center; font-size: .84rem; min-height: 1.7em; text-wrap: pretty; }
+@media (max-width: 900px) {
+  .trace-svg { height: clamp(260px, 60vw, 365px); }
+}
+@media (max-width: 520px) {
+  .trace-nav, .trace-tools, .trace-quick { gap: 5px; }
+  .trace-nav button, .trace-quick button, .story[data-chapter="trace"] select {
+    font-size: .76rem; padding-inline: 6px;
+  }
+  .trace-tools { justify-content: space-between; }
+  .trace-tools select { max-width: 35%; }
+  .trace-quick button::before { width: 8px; }
+  .trace-grid .trace-heading { font-size: .82rem; }
+  .trace-grid, .trace-focus text { font-size: .71rem; }
+  .trace-end text { font-size: .69rem; }
+  .trace-note { font-size: .78rem; min-height: 3.2em; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trace-enter { animation: trace-sweep .75s cubic-bezier(.22,.64,.26,1); }
+  .trace-bins b {
+    transform-origin: left; animation: trace-extend .38s ease-out;
+    transition: width .37s cubic-bezier(.2,.75,.2,1), box-shadow .18s;
+  }
+  .trace-bins button, .trace-quick button { transition: color .18s, background-color .18s, border-color .18s; }
+  .trace-paths path { transition: stroke .36s ease-out, opacity .21s ease-out; }
+  .trace-replay :is(.trace-lit, .trace-underlay) { stroke-dasharray: 1; animation: trace-follow .52s ease-in-out; }
+  .trace-replay .trace-spark { stroke-dasharray: .012 1; animation: trace-spark .5s ease-in-out; }
+  .trace-replay .trace-halo { animation: trace-halo .52s ease-out var(--arrival); }
+  .trace-replay .trace-value { animation: trace-value .22s ease-out var(--arrival) backwards; }
+  @keyframes trace-spark {
+    from { stroke-dashoffset: 0; }
+    12%, 90% { opacity: .96; }
+    to { stroke-dashoffset: -1; }
+  }
+  @keyframes trace-halo {
+    0% { transform: scale(.7); opacity: .66; }
+    75% { transform: scale(2); opacity: 0; }
+  }
+  @keyframes trace-value { from { opacity: 0; transform: translateX(-5px); } }
+  @keyframes trace-follow { from { stroke-dashoffset: 1; } }
+  @keyframes trace-sweep {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
+  @keyframes trace-extend { from { transform: scaleX(0); } }
+}

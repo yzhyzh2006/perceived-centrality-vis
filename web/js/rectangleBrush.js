@@ -2,7 +2,7 @@
 // away from ECharts' pan, click and hover handlers, including on touch screens.
 let cancelActive;
 
-export function createRectangleBrush(chart, button, getPoints, onSelect) {
+export function createRectangleBrush(chart, button, getPoints, onSelect, onPreview) {
   const layer = document.createElement('div');
   const box = document.createElement('div');
   const badge = document.createElement('span');
@@ -20,6 +20,7 @@ export function createRectangleBrush(chart, button, getPoints, onSelect) {
     if (cancelActive !== cancel) return;
     cancelActive = null;
     drag = null;
+    onPreview?.([]);
     layer.hidden = box.hidden = true;
     button.setAttribute('aria-pressed', 'false');
     label.textContent = '框选';
@@ -59,6 +60,7 @@ export function createRectangleBrush(chart, button, getPoints, onSelect) {
     const ids = drag.points.filter(p => p.x >= left && p.x <= right && p.y >= top && p.y <= bottom)
       .map(p => p.id);
     badge.textContent = '已框选 ' + ids.length + ' 人';
+    onPreview?.(ids, true);
     return ids;
   }
 
